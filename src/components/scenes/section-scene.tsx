@@ -21,7 +21,7 @@ export function SectionScene({ slug, size = "sm" }: { slug: SectionSlug; size?: 
       {slug === "daily-games" && <DailyScene />}
       {slug === "music-tv" && <MusicScene />}
       {slug === "sports" && <SportsScene />}
-      {slug === "whos-that" && <FacesScene />}
+      {slug === "guess" && <FacesScene />}
       {slug === "casino" && <CasinoScene />}
     </div>
   );

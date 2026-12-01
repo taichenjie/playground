@@ -1,13 +1,13 @@
 /*
- * Who's That? rules: filters, picking a round and one-name answers.
- * Answer checking and scoring live in the shared Guess engine (src/lib/guess).
- * Pure, no browser or server APIs.
+ * The people library behind Guess the Celebrity and Guess the Athlete (it
+ * began as Who's That?): what a face is, and which one-word names count as
+ * an answer. Rounds, filters and the play screen are shared by every Guess
+ * section (src/features/guess); answer checking and scoring live in the
+ * Guess engine (src/lib/guess). Pure, no browser or server APIs.
  */
 
-import { mulberry32 } from "../../lib/daily.ts";
 import { normalize, words } from "../../lib/guess/judge.ts";
-import { ROUND } from "../../lib/guess/scoring.ts";
-import { byLevel, type Level } from "../../lib/guess/filters.ts";
+export { hash } from "../guess/logic.ts";
 
 // Shared Guess engine pieces, re-exported so existing imports keep working.
 export * from "../../lib/guess/judge.ts";
@@ -15,20 +15,6 @@ export * from "../../lib/guess/scoring.ts";
 
 export type Category = "athletes" | "singers" | "actors" | "comedians" | "creators" | "public";
 export const CATEGORIES: Category[] = ["athletes", "singers", "actors", "comedians", "creators", "public"];
-
-/** What the player picks: one category, all celebrities, or everything. */
-export type Selection = "mix" | "celebrities" | Category;
-
-export const SELECTIONS: { id: Selection; label: string }[] = [
-  { id: "mix", label: "Mix" },
-  { id: "athletes", label: "Athletes" },
-  { id: "singers", label: "Singers" },
-  { id: "actors", label: "Actors" },
-  { id: "comedians", label: "Comedians & TV" },
-  { id: "creators", label: "YouTubers & creators" },
-  { id: "celebrities", label: "All celebrities" },
-  { id: "public", label: "Public figures" },
-];
 
 export const CATEGORY_LABEL: Record<Category, string> = {
   athletes: "Athlete",
@@ -60,190 +46,12 @@ export type Face = {
   fame: number;
 };
 
-/** What the browser gets while playing: no name, no credit (the photo's file name often contains the name). */
-export type Hidden = Pick<Face, "id" | "image">;
-/** What the browser gets once a face is over. */
-export type Revealed = Pick<Face, "id" | "name" | "category" | "korean" | "image" | "credit">;
-export const revealed = (f: Face): Revealed => ({
-  id: f.id,
-  name: f.name,
-  category: f.category,
-  korean: f.korean,
-  image: f.image,
-  credit: f.credit,
-});
-
-export const MAX_GUESSES = 3;
-
-/* ---------- Filters ---------- */
-
-export type RegionFilter = "world" | Exclude<Region, "other">;
-export type { Level };
-export type Era = "all" | "legends" | "now";
-
-export type Filters = { cat: Selection; region: RegionFilter; level: Level; era: Era; sport: string };
-
-/** The one set everyone plays each day; it alone counts for streaks. */
-export const DAILY: Filters = { cat: "mix", region: "world", level: "normal", era: "all", sport: "all" };
-
-export const REGIONS: { id: RegionFilter; label: string; note: string }[] = [
-  { id: "world", label: "Worldwide", note: "Global stars from everywhere" },
-  { id: "korea", label: "Korean", note: "K-pop, K-drama and Korean stars" },
-  { id: "anglo", label: "US & UK", note: "Plus Canada, Ireland, Australia and New Zealand" },
-  { id: "europe", label: "Europe", note: "" },
-  { id: "latam", label: "Latin America", note: "Including Mexico and the Caribbean" },
-  { id: "asia", label: "Asia", note: "Outside Korea" },
-  { id: "africa", label: "Africa", note: "" },
-];
-
-export const LEVELS: { id: Level; label: string; note: string }[] = [
-  { id: "easy", label: "Easy", note: "The best-known third" },
-  { id: "normal", label: "Normal", note: "Everyone" },
-  { id: "hard", label: "Hard", note: "The less-known half" },
-];
-
-/** Born in or before this year counts as a legend. */
-export const LEGEND_BORN = 1975;
-export const ERAS: { id: Era; label: string; note: string }[] = [
-  { id: "all", label: "Any era", note: "" },
-  { id: "legends", label: "Legends", note: `Born ${LEGEND_BORN} or earlier` },
-  { id: "now", label: "Now", note: `Born after ${LEGEND_BORN}` },
-];
-
 /**
- * Worldwide only includes Korean stars known well beyond Korea: those with
- * an article in at least this many language Wikipedias. Everyone else is in
- * the Korean region.
+ * Worldwide play only includes Korean stars known well beyond Korea: those
+ * with an article in at least this many language Wikipedias. Everyone else
+ * appears when Korea is picked. (The "reach" facet, see library.ts.)
  */
 export const KOREA_WORLDWIDE_FAME = 50;
-
-/** A filter option is offered only when its pool has at least this many faces. */
-export const MIN_POOL = 30;
-
-/** In Worldwide rounds no single region gets more than this many of the ten faces. */
-export const REGION_CAP = 3;
-
-const pick = <T extends string>(value: string | null | undefined, allowed: readonly T[], fallback: T): T =>
-  allowed.includes(value as T) ? (value as T) : fallback;
-
-/** Filters from a URL query, ignoring anything unknown. Old `korean=1` links still work. */
-export function parseFilters(q: URLSearchParams): Filters {
-  return {
-    cat: pick(q.get("c"), SELECTIONS.map((s) => s.id), DAILY.cat),
-    region: q.get("korean") === "1" ? "korea" : pick(q.get("region"), REGIONS.map((r) => r.id), DAILY.region),
-    level: pick(q.get("level"), LEVELS.map((l) => l.id), DAILY.level),
-    era: pick(q.get("era"), ERAS.map((e) => e.id), DAILY.era),
-    sport: q.get("sport")?.slice(0, 60) || "all",
-  };
-}
-
-export function filtersQuery(f: Filters) {
-  const q = new URLSearchParams({ c: f.cat, region: f.region, level: f.level, era: f.era });
-  if (f.cat === "athletes" && f.sport !== "all") q.set("sport", f.sport);
-  return q.toString();
-}
-
-export const isDaily = (f: Filters) => filtersQuery(f) === filtersQuery(DAILY);
-
-/** A clue's difficulty rating from the Guess engine, when it has one (higher is harder). */
-type Meta = Pick<Face, "id" | "category" | "korean" | "region" | "born" | "sport" | "fame"> & { rating?: number };
-
-export function inCategory(f: Pick<Face, "category">, sel: Selection) {
-  if (sel === "mix") return true;
-  if (sel === "celebrities") return f.category === "singers" || f.category === "actors" || f.category === "comedians" || f.category === "creators";
-  return f.category === sel;
-}
-
-/** Faces matching every filter except difficulty. */
-function matching<T extends Meta>(faces: T[], f: Filters): T[] {
-  return faces.filter(
-    (x) =>
-      inCategory(x, f.cat) &&
-      (f.region === "world" ? !x.korean || x.fame >= KOREA_WORLDWIDE_FAME : x.region === f.region) &&
-      (f.era === "all" || (x.born !== null && (f.era === "legends" ? x.born <= LEGEND_BORN : x.born > LEGEND_BORN))) &&
-      (f.cat !== "athletes" || f.sport === "all" || x.sport === f.sport),
-  );
-}
-
-/**
- * The pool a round is drawn from. Difficulty is relative to the other
- * filters: Easy is the lowest-rated third of what's left, Hard the
- * highest-rated half. Ratings learn from play; without one, fame stands in.
- */
-export function poolFor<T extends Meta>(faces: T[], f: Filters): T[] {
-  const pool = matching(faces, f);
-  const scored = pool.map((x) => ({ x, id: x.id, rating: x.rating ?? -x.fame }));
-  return byLevel(scored, f.level).map((s) => s.x);
-}
-
-/** Pool sizes for each choice, holding the other filters fixed, so the menu can grey out thin ones. */
-export function optionCounts<T extends Meta>(faces: T[], f: Filters) {
-  const size = (g: Partial<Filters>) => matching(faces, { ...f, ...g }).length;
-  const sports = new Map<string, number>();
-  for (const x of matching(faces, { ...f, cat: "athletes", sport: "all" })) if (x.sport) sports.set(x.sport, (sports.get(x.sport) ?? 0) + 1);
-  return {
-    pool: poolFor(faces, f).length,
-    cat: Object.fromEntries(SELECTIONS.map((s) => [s.id, size({ cat: s.id, sport: "all" })])) as Record<Selection, number>,
-    region: Object.fromEntries(REGIONS.map((r) => [r.id, size({ region: r.id })])) as Record<RegionFilter, number>,
-    era: Object.fromEntries(ERAS.map((e) => [e.id, size({ era: e.id })])) as Record<Era, number>,
-    sport: [...sports].sort((a, b) => b[1] - a[1]).map(([id, n]) => ({ id, n })),
-  };
-}
-
-/** FNV-1a hash of a string, for seeds. */
-export function hash(s: string) {
-  let h = 2166136261;
-  for (const ch of s) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
-  return h >>> 0;
-}
-
-/**
- * Draws a round from a pool. Mixed categories get an even share each, a
- * Worldwide round caps any one region at three faces, and faces in `seen`
- * (recently played) are used only if the pool runs short.
- */
-export function pickRound<T extends Meta>(pool: T[], f: Filters, rand: () => number, seen: ReadonlySet<string> = new Set(), count = ROUND): T[] {
-  const sorted = [...pool].sort((a, b) => a.id.localeCompare(b.id));
-  for (let i = sorted.length - 1; i > 0; i--) {
-    const j = Math.floor(rand() * (i + 1));
-    [sorted[i], sorted[j]] = [sorted[j], sorted[i]];
-  }
-  const order = [...sorted.filter((x) => !seen.has(x.id)), ...sorted.filter((x) => seen.has(x.id))];
-
-  const cats = CATEGORIES.filter((c) => inCategory({ category: c }, f.cat));
-  const quota = Math.ceil(count / cats.length);
-  const out: T[] = [];
-  const taken = new Set<string>();
-  const perCat = new Map<Category, number>();
-  const perRegion = new Map<Region, number>();
-  const take = (x: T) => {
-    out.push(x);
-    taken.add(x.id);
-    perCat.set(x.category, (perCat.get(x.category) ?? 0) + 1);
-    perRegion.set(x.region, (perRegion.get(x.region) ?? 0) + 1);
-  };
-  // Strict first, then relax the category share, then the region cap.
-  const passes: ((x: T) => boolean)[] = [
-    (x) => (perCat.get(x.category) ?? 0) < quota && (f.region !== "world" || (perRegion.get(x.region) ?? 0) < REGION_CAP),
-    (x) => f.region !== "world" || (perRegion.get(x.region) ?? 0) < REGION_CAP,
-    () => true,
-  ];
-  for (const ok of passes) {
-    for (const x of order) {
-      if (out.length >= count) break;
-      if (!taken.has(x.id) && ok(x)) take(x);
-    }
-  }
-  // Shuffle so the categories don't come in blocks.
-  for (let i = out.length - 1; i > 0; i--) {
-    const j = Math.floor(rand() * (i + 1));
-    [out[i], out[j]] = [out[j], out[i]];
-  }
-  return out;
-}
-
-/** Today's shared round. */
-export const dailyRound = <T extends Meta>(faces: T[], day: number) => pickRound(poolFor(faces, DAILY), DAILY, mulberry32(hash(`whos-that:daily:${day}`)));
 
 /* ---------- One-name answers ---------- */
 

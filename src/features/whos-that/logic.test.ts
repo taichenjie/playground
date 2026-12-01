@@ -1,21 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
-  DAILY,
-  KOREA_WORLDWIDE_FAME,
   MAX_SCORE,
-  REGION_CAP,
   SECONDS,
   TIERS,
-  dailyRound,
-  filtersQuery,
   judge,
   normalize,
-  optionCounts,
-  parseFilters,
-  pickRound,
   pointsFor,
-  poolFor,
   rankFor,
   singleNames,
   slips,
@@ -23,85 +14,7 @@ import {
   tierAt,
   tile,
   type Category,
-  type Face,
-  type Filters,
-  type Region,
 } from "./logic.ts";
-import { mulberry32 } from "../../lib/daily.ts";
-
-type Meta = Pick<Face, "id" | "category" | "korean" | "region" | "born" | "sport" | "fame">;
-const cats: Category[] = ["athletes", "singers", "actors", "comedians", "creators", "public"];
-const regions: Region[] = ["anglo", "anglo", "europe", "latam", "asia", "korea"];
-const library: Meta[] = Array.from({ length: 300 }, (_, i) => {
-  const region = regions[i % regions.length];
-  return {
-    id: `id${String(i).padStart(3, "0")}`,
-    category: cats[i % cats.length],
-    korean: region === "korea",
-    region,
-    born: 1940 + (i % 70),
-    sport: i % 5 === 0 ? (i % 2 ? "Football" : "Tennis") : null,
-    fame: (i * 37) % 150,
-  };
-});
-const f = (g: Partial<Filters>): Filters => ({ ...DAILY, ...g });
-
-describe("filters", () => {
-  it("reads filters from a link, ignoring junk, and keeps old Korean links working", () => {
-    assert.deepEqual(parseFilters(new URLSearchParams("c=actors&region=korea&level=hard&era=now")), f({ cat: "actors", region: "korea", level: "hard", era: "now" }));
-    assert.deepEqual(parseFilters(new URLSearchParams("c=nope&region=mars")), DAILY);
-    assert.equal(parseFilters(new URLSearchParams("c=mix&korean=1")).region, "korea");
-    assert.deepEqual(parseFilters(new URLSearchParams(filtersQuery(f({ cat: "athletes", sport: "Football" })))), f({ cat: "athletes", sport: "Football" }));
-  });
-
-  it("keeps lesser-known Korean stars out of Worldwide", () => {
-    const world = poolFor(library, DAILY);
-    assert.ok(world.every((x) => !x.korean || x.fame >= KOREA_WORLDWIDE_FAME));
-    assert.ok(world.some((x) => x.korean));
-    assert.ok(poolFor(library, f({ region: "korea" })).every((x) => x.korean));
-  });
-
-  it("filters by era and sport, and makes difficulty relative to what's left", () => {
-    assert.ok(poolFor(library, f({ era: "legends" })).every((x) => x.born! <= 1975));
-    assert.ok(poolFor(library, f({ cat: "athletes", sport: "Tennis" })).every((x) => x.sport === "Tennis"));
-    const all = poolFor(library, f({ region: "anglo" }));
-    const easy = poolFor(library, f({ region: "anglo", level: "easy" }));
-    const hard = poolFor(library, f({ region: "anglo", level: "hard" }));
-    assert.equal(easy.length, Math.ceil(all.length / 3));
-    assert.ok(Math.min(...easy.map((x) => x.fame)) >= Math.max(...hard.map((x) => x.fame)));
-  });
-
-  it("counts each choice's pool so thin ones can be greyed out", () => {
-    const c = optionCounts(library, f({ cat: "singers" }));
-    assert.equal(c.cat.singers, c.pool);
-    assert.equal(c.region.korea, poolFor(library, f({ cat: "singers", region: "korea" })).length);
-    assert.ok(c.sport.length >= 1);
-  });
-});
-
-describe("picking a round", () => {
-  it("gives ten different faces, at most two per category and at most three per region", () => {
-    for (let seed = 1; seed < 30; seed++) {
-      const round = pickRound(poolFor(library, DAILY), DAILY, mulberry32(seed));
-      assert.equal(round.length, 10);
-      assert.equal(new Set(round.map((x) => x.id)).size, 10);
-      for (const c of cats) assert.ok(round.filter((x) => x.category === c).length <= 2);
-      for (const r of regions) assert.ok(round.filter((x) => x.region === r).length <= REGION_CAP);
-    }
-  });
-
-  it("is the same for everyone on a day and differs between days", () => {
-    assert.deepEqual(dailyRound(library, 5), dailyRound([...library].reverse(), 5));
-    assert.notDeepEqual(dailyRound(library, 5), dailyRound(library, 6));
-  });
-
-  it("avoids recently seen faces while the pool allows", () => {
-    const pool = poolFor(library, f({ cat: "singers", region: "anglo" }));
-    const seen = new Set(pool.slice(0, pool.length - 10).map((x) => x.id));
-    const round = pickRound(pool, f({ cat: "singers", region: "anglo" }), mulberry32(3), seen);
-    assert.ok(round.every((x) => !seen.has(x.id)));
-  });
-});
 
 describe("judging answers", () => {
   const swift = { id: "ts", name: "Taylor Swift", aliases: ["테일러 스위프트"] };

@@ -69,17 +69,18 @@ export const scoreOf = (answers: Answer[]) => answers.reduce((s, a) => s + point
 /** Share-text square for an answer. */
 export const tile = (a: Answer) => tierFor(a).square;
 
-/** A title for the day's total. */
-export function rankFor(score: number) {
-  const ranks: [number, string][] = [
-    [2200, "Face oracle"],
-    [1700, "Paparazzi"],
-    [1200, "Red-carpet regular"],
-    [700, "Fan in the crowd"],
-    [1, "Squinting at the screen"],
-    [0, "Who are these people?"],
-  ];
-  return ranks.find(([min]) => score >= min)![1];
+const RANKS: [number, string][] = [
+  [2200, "Face oracle"],
+  [1700, "Paparazzi"],
+  [1200, "Red-carpet regular"],
+  [700, "Fan in the crowd"],
+  [1, "Squinting at the screen"],
+  [0, "Who are these people?"],
+];
+
+/** A title for a round's total. Sections bring their own titles, highest first, ending at 0. */
+export function rankFor(score: number, ranks: [number, string][] = RANKS) {
+  return (ranks.find(([min]) => score >= min) ?? ranks.at(-1)!)[1];
 }
 
 /** Round summary for the results page. */

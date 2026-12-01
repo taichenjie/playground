@@ -2,10 +2,10 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { clearReports, clueReviews } from "@/lib/guess/db";
 import { SECTION, clueIdFor, syncFaces, type StoredFace } from "@/features/whos-that/library";
-import { libraryDb, storedFaces } from "@/features/whos-that/server";
+import { libraryDb, storedFaces } from "@/features/guess/server";
 
 /*
- * Development-only endpoint behind the /whos-that/review page. Lists every
+ * Development-only endpoint behind the /guess/review page. Lists every
  * face with its automatic photo-check result and player reports, and saves
  * a person's decisions into faces.json:
  *   allow  play it even though a check failed (also clears player reports)

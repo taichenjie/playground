@@ -1,0 +1,173 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { mulberry32 } from "../../lib/daily.ts";
+import { facetsOf } from "../whos-that/library.ts";
+import type { Category, Face, Region } from "../whos-that/logic.ts";
+import {
+  EVERYONE,
+  challengeQuery,
+  choiceQuery,
+  dailyRound,
+  describe as describeChoice,
+  menuCounts,
+  nicheKey,
+  optionsFor,
+  parseChallenge,
+  parseChoice,
+  pickRound,
+  poolFor,
+  revealFrame,
+  type Choice,
+} from "./logic.ts";
+import { SETUPS } from "./setups.ts";
+
+const { athlete, celebrity } = SETUPS;
+
+const cats: Category[] = ["athletes", "singers", "actors", "comedians", "creators", "public"];
+const regions: Region[] = ["anglo", "anglo", "europe", "latam", "asia", "korea"];
+const sports = ["Football", "Football", "Basketball", "Tennis", "Golf"];
+/** 600 made-up faces, half athletes, every region and era. */
+const library = Array.from({ length: 600 }, (_, i) => {
+  const region = regions[i % regions.length];
+  const face = {
+    id: `a${String(i).padStart(3, "0")}`,
+    category: i % 2 === 0 ? "athletes" : cats[1 + (i % 5)],
+    korean: region === "korea",
+    region,
+    born: 1940 + (i % 70),
+    sport: i % 2 === 0 ? sports[(i / 2) % sports.length] : null,
+    fame: (i * 37) % 150,
+  } as Face;
+  return { id: `c${face.id}`, answerId: face.id, facets: facetsOf(face), rating: -face.fame, fame: face.fame, korean: face.korean };
+});
+const q = (s: string) => new URLSearchParams(s);
+const choose = (facets: Choice["facets"], level: Choice["level"] = "normal"): Choice => ({ facets, level });
+
+describe("choices in links", () => {
+  it("reads several values per filter, drops unknown filters and values, and writes them back the same way", () => {
+    const c = parseChoice(celebrity, q("category=singers,actors,nope&region=korea&level=hard&sport=Football&era=mars"));
+    assert.deepEqual(c, choose({ category: ["actors", "singers"], region: ["korea"] }, "hard"));
+    assert.equal(choiceQuery(celebrity, c), "category=actors%2Csingers&region=korea&level=hard");
+    assert.deepEqual(parseChoice(celebrity, q(choiceQuery(celebrity, c))), c);
+    assert.deepEqual(parseChoice(athlete, q("sport=Tennis,Football")).facets, { sport: ["Football", "Tennis"] }, "sports come from the library, any value");
+    assert.deepEqual(parseChoice(athlete, q("")), EVERYONE);
+  });
+
+  it("names the niche without difficulty, in a fixed order", () => {
+    assert.equal(nicheKey(athlete, EVERYONE), "athlete");
+    assert.equal(nicheKey(athlete, choose({ sport: ["Tennis", "Football"] }, "hard")), nicheKey(athlete, choose({ sport: ["Football", "Tennis"] })));
+    assert.notEqual(nicheKey(athlete, choose({ sport: ["Football"] })), nicheKey(celebrity, choose({})));
+  });
+
+  it("describes a choice in words", () => {
+    assert.equal(describeChoice(celebrity, choose({ category: ["singers", "actors"], region: ["korea"] }, "easy")), "Singers + Actors · Korea · Easy");
+    assert.equal(describeChoice(athlete, EVERYONE), "Everyone");
+  });
+});
+
+describe("pools", () => {
+  it("keeps each section to its own answers", () => {
+    assert.ok(poolFor(library, athlete, EVERYONE).every((x) => x.facets.category[0] === "athletes"));
+    assert.ok(poolFor(library, celebrity, EVERYONE).every((x) => x.facets.category[0] !== "athletes"));
+  });
+
+  it("ORs values within a filter and ANDs filters", () => {
+    const pool = poolFor(library, athlete, choose({ sport: ["Tennis", "Golf"], era: ["legends"] }));
+    assert.ok(pool.length > 10);
+    assert.ok(pool.every((x) => ["Tennis", "Golf"].includes(x.facets.sport[0]) && x.facets.era[0] === "legends"));
+  });
+
+  it("keeps lesser-known Korean stars out of Worldwide, and shows them all when Korea is picked", () => {
+    const world = poolFor(library, celebrity, EVERYONE);
+    assert.ok(world.every((x) => !x.korean || x.fame >= 50));
+    assert.ok(world.some((x) => x.korean));
+    const korea = poolFor(library, celebrity, choose({ region: ["korea"] }));
+    assert.ok(korea.every((x) => x.korean) && korea.some((x) => x.fame < 50));
+  });
+
+  it("makes difficulty relative to the filtered pool", () => {
+    const all = poolFor(library, athlete, choose({ sport: ["Football"] }));
+    const easy = poolFor(library, athlete, choose({ sport: ["Football"] }, "easy"));
+    const hard = poolFor(library, athlete, choose({ sport: ["Football"] }, "hard"));
+    assert.equal(easy.length, Math.ceil(all.length / 3));
+    assert.ok(Math.max(...easy.map((x) => x.rating)) <= Math.min(...hard.map((x) => x.rating)));
+  });
+
+  it("counts each choice holding the other filters, so the menu can show sizes", () => {
+    const c = menuCounts(library, athlete, choose({ sport: ["Football"], region: ["europe"] }));
+    assert.equal(c.facets.sport.Football, c.pool);
+    assert.equal(c.facets.sport.Tennis, poolFor(library, athlete, choose({ sport: ["Tennis"], region: ["europe"] })).length);
+    assert.equal(c.facets.region.korea ?? 0, poolFor(library, athlete, choose({ sport: ["Football"], region: ["korea"] })).length);
+    assert.deepEqual(
+      optionsFor(athlete, "sport", c.facets.sport).map((o) => o.id),
+      ["Football", "Basketball", "Golf", "Tennis"],
+      "library values, biggest first",
+    );
+  });
+});
+
+describe("rounds", () => {
+  it("gives ten different answers spread out by the section's caps", () => {
+    for (let seed = 1; seed < 30; seed++) {
+      const round = pickRound(poolFor(library, celebrity, EVERYONE), celebrity, EVERYONE, mulberry32(seed));
+      assert.equal(round.length, 10);
+      assert.equal(new Set(round.map((x) => x.answerId)).size, 10);
+      for (const c of cats) assert.ok(round.filter((x) => x.facets.category[0] === c).length <= 3);
+      for (const r of regions) assert.ok(round.filter((x) => x.facets.region[0] === r).length <= 4);
+    }
+  });
+
+  it("lifts a cap the player filtered themselves", () => {
+    const c = choose({ sport: ["Football"] });
+    const round = pickRound(poolFor(library, athlete, c), athlete, c, mulberry32(1));
+    assert.equal(round.length, 10, "all ten can be footballers");
+  });
+
+  it("relaxes caps when the pool can't fill the round", () => {
+    const c = choose({ region: ["korea"], sport: ["Golf"] });
+    const pool = poolFor(library, athlete, c);
+    assert.equal(pickRound(pool, athlete, c, mulberry32(1)).length, Math.min(10, pool.length));
+  });
+
+  it("gives each section its own Daily Ten, the same for everyone on a day", () => {
+    assert.deepEqual(dailyRound(library, athlete, 5), dailyRound([...library].reverse(), athlete, 5));
+    assert.notDeepEqual(dailyRound(library, athlete, 5), dailyRound(library, athlete, 6));
+    assert.ok(dailyRound(library, celebrity, 5).every((x) => x.facets.category[0] !== "athletes"));
+  });
+
+  it("avoids recently seen clues while the pool allows", () => {
+    const c = choose({ sport: ["Basketball"] });
+    const pool = poolFor(library, athlete, c);
+    const seen = new Set(pool.slice(0, pool.length - 10).map((x) => x.id));
+    assert.ok(pickRound(pool, athlete, c, mulberry32(3), seen).every((x) => !seen.has(x.id)));
+  });
+});
+
+describe("challenge links", () => {
+  it("carry the filters, the exact clues and the score to beat", () => {
+    const c = choose({ sport: ["Football"] }, "hard");
+    const link = q(challengeQuery(athlete, c, { ids: ["4494d37b3d06-1c7422b4", "abc_1"], score: 1840 }));
+    assert.deepEqual(parseChoice(athlete, link), c);
+    assert.deepEqual(parseChallenge(link), { ids: ["4494d37b3d06-1c7422b4", "abc_1"], score: 1840 });
+  });
+
+  it("ignore junk ids and scores", () => {
+    assert.equal(parseChallenge(q("sport=Football")), null);
+    assert.deepEqual(parseChallenge(q("vs=ok1.<script>.ok1.ok2&beat=-5")), { ids: ["ok1", "ok2"], score: null });
+    assert.equal(parseChallenge(q(`vs=${Array.from({ length: 30 }, (_, i) => `id${i}`).join(".")}`))!.ids.length, 10);
+  });
+});
+
+describe("revealing a photo", () => {
+  it("sharpens without zooming, shows at once, or flashes", () => {
+    assert.deepEqual(revealFrame("instant", 0, 15), { blur: 0, zoom: 1, visible: true });
+    assert.equal(revealFrame("blur", 0, 15).zoom, 1);
+    assert.ok(revealFrame("blur", 0, 15).blur > revealFrame("blur", 3, 15).blur);
+    assert.equal(revealFrame("blur", 6, 15).blur, 0);
+    assert.ok(revealFrame("blur-zoom", 0, 15).zoom > 1);
+    assert.equal(revealFrame("flash", 0.2, 15).visible, false);
+    assert.equal(revealFrame("flash", 0.7, 15).visible, true);
+    assert.equal(revealFrame("flash", 1.2, 15).visible, false);
+    assert.equal(revealFrame("flash", 14, 15).visible, true);
+  });
+});
