@@ -3,11 +3,17 @@
  * come from scripts/check-photos.ts, which measures each image.
  *
  * Whole-photo limits are loose on purpose: a portrait on a dark stage or a
- * landscape crop is still a good clue. They sit just below the worst of the
- * 748 Who's That? photos a person approved (December 2026), so they only
- * catch photos that are genuinely broken: tiny, blurred, black or blank.
- * Judging the subject itself (is the face clear, uncovered, alone, in frame)
+ * landscape crop is still a good clue. They only catch photos that are
+ * genuinely broken: tiny, blurred, black or blank. Judging the subject (is
+ * the face clear, uncovered, alone, big enough in the square the game shows)
  * is the face check's job.
+ *
+ * Calibrated by eye in December 2026, not on the earlier bulk approvals:
+ * every failing photo and 144 random passes of the 774 Who's That? photos
+ * were looked at the way the game shows them. Failures were right in 31 of
+ * 34 cases (a cap's shadow can read as covered eyes); about 2 in 144 passes
+ * were poor clues. Known gap: mirrored or lightly tinted sunglasses measure
+ * like bare eyes and pass.
  */
 
 export type PhotoMetrics = {
@@ -70,7 +76,7 @@ export const PEOPLE_RULES: Rules = {
    * quarter of the visible square made poor clues; upper-body shots start
    * around 0.26.
    */
-  face: { minScore: 0.6, minSize: 0.25, maxSize: 1.2, maxFaces: 1, minLandmarks: 1 },
+  face: { minScore: 0.6, minSize: 0.25, maxSize: 3, maxFaces: 1, minLandmarks: 1 },
 };
 
 export type Verdict = { passed: boolean; failures: string[]; pending: string[] };

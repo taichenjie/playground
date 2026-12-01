@@ -37,7 +37,8 @@ for (let page = 0; page * 48 < rows.length; page++) {
   const rowsN = Math.ceil(batch.length / COLS);
   const tiles = await Promise.all(
     batch.map(async (r, i) => {
-      const img = await sharp(join("public", r.media)).resize(CELL, CELL, { fit: "contain", background: "#222" }).toBuffer();
+      // Cropped the way the game shows it: a square from the top (object-cover, object-top).
+      const img = await sharp(join("public", r.media)).resize(CELL, CELL, { fit: "cover", position: "top" }).toBuffer();
       const q = JSON.parse(r.quality) as { failures?: string[] };
       const label = Buffer.from(
         `<svg width="${CELL}" height="${LABEL}"><rect width="100%" height="100%" fill="#111"/>` +

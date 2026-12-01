@@ -113,7 +113,10 @@ export type ClueInput = {
   height?: number | null;
   /** Starting rating for a new clue (see priorRating); ignored once the clue exists. */
   prior: number;
-  /** A person's decision, which overrides the automatic checks. */
+  /**
+   * A person's decision, which overrides the automatic checks. null means
+   * nobody decided: a past decision is cleared and the checks decide again.
+   */
   reviewed?: "approved" | "rejected" | null;
 };
 
@@ -124,6 +127,12 @@ export function upsertClue(db: Db, c: ClueInput) {
        credit = excluded.credit, width = COALESCE(excluded.width, clues.width), height = COALESCE(excluded.height, clues.height)`,
   ).run(c.id, c.answerId, c.kind ?? "photo", c.media, JSON.stringify(c.credit ?? {}), c.width ?? null, c.height ?? null, c.reviewed ?? "pending", c.prior);
   if (c.reviewed) db.prepare("UPDATE clues SET status = ? WHERE id = ?").run(c.reviewed, c.id);
+  else if (c.reviewed === null) {
+    db.prepare(
+      `UPDATE clues SET status = CASE json_extract(quality, '$.passed') WHEN 1 THEN 'auto_ok' WHEN 0 THEN 'auto_reject' ELSE 'pending' END
+       WHERE id = ? AND status IN ('approved', 'rejected')`,
+    ).run(c.id);
+  }
 }
 
 /** Saves the automatic quality checks. Never overrides a person's decision. */

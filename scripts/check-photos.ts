@@ -3,10 +3,14 @@
  *
  * Measures each photo (size, brightness, contrast, sharpness, and for
  * photos of people the face: how many, how clear, how big, cut off or not)
- * and records pass or fail in the
- * Guess database. Clues that pass go into play without anyone reviewing
- * them; clues that fail stay out. A person's approve/reject decision on the
- * review page always wins over these checks.
+ * and records pass or fail in the Guess database. Photos that pass go into
+ * play without anyone reviewing them; photos that fail stay out. Only a
+ * person's rejection overrides the checks. Run it after `npm run faces`
+ * adds photos: new photos don't play until they've been checked.
+ *
+ * To check the checks by eye, `node scripts/lib/contact-sheet.ts failed`
+ * (or `passed 96`) writes contact sheets to data/sheets/, cropped the way
+ * the game shows each photo.
  *
  *   npm run photos:check            check photos not checked yet
  *   npm run photos:check -- --all   re-measure everything (after changing the rules)
@@ -58,7 +62,7 @@ const todo = all ? rows : rows.filter((r) => r.quality === "{}");
 console.log("Loading the face detector…");
 await loadFaceDetector();
 
-const tally = { passed: 0, failed: 0, pending: 0, missingFile: 0, reviewedButFailing: [] as string[] };
+const tally = { passed: 0, failed: 0, pending: 0, missingFile: 0 };
 const reasons = new Map<string, number>();
 for (const [i, r] of todo.entries()) {
   let metrics: PhotoMetrics;
@@ -75,14 +79,9 @@ for (const [i, r] of todo.entries()) {
   else if (verdict.failures.length) tally.failed++;
   else tally.pending++;
   for (const f of verdict.failures) reasons.set(f.replace(/\(.*\)/, "").trim(), (reasons.get(f.replace(/\(.*\)/, "").trim()) ?? 0) + 1);
-  if (r.status === "approved" && verdict.failures.length) tally.reviewedButFailing.push(`${r.media}: ${verdict.failures.join(", ")}`);
   if ((i + 1) % 100 === 0) console.log(`  ${i + 1}/${todo.length} checked`);
 }
 
 console.log(`\nChecked ${todo.length} photos: ${tally.passed} passed, ${tally.failed} failed, ${tally.pending} waiting on the face check.`);
 if (tally.missingFile) console.log(`${tally.missingFile} photo files not found locally (run npm run faces).`);
 if (reasons.size) console.log(`Reasons: ${[...reasons].map(([k, n]) => `${k} ×${n}`).join(", ")}`);
-if (tally.reviewedButFailing.length) {
-  console.log(`\n${tally.reviewedButFailing.length} photos a person approved fail a check (they stay in play; the person's call wins):`);
-  for (const line of tally.reviewedButFailing.slice(0, 30)) console.log(`  ${line}`);
-}

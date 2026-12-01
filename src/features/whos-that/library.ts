@@ -13,6 +13,8 @@ import { hash, singleNames, words, type Category, type Face, type Region } from 
 import { NICKNAMES } from "./nicknames.ts";
 
 export const SECTION = "people";
+/** Bump when the way faces.json maps into the database changes, to force a re-sync. */
+const SYNC_RULES = "2: bulk approvals don't override checks";
 
 export type StoredFace = Face & { qid: string; status: "unreviewed" | "approved" | "rejected" };
 
@@ -39,7 +41,7 @@ export const clueIdFor = (image: string) => image.replace(/^.*\//, "").replace(/
  * sync. Ratings, plays and quality results already in the database are kept.
  */
 export function syncFaces(db: Db, faces: StoredFace[], force = false): boolean {
-  const version = String(hash(JSON.stringify(faces) + JSON.stringify(NICKNAMES)));
+  const version = String(hash(SYNC_RULES + JSON.stringify(faces) + JSON.stringify(NICKNAMES)));
   if (!force && getMeta(db, "people:source") === version) return false;
   const pool = faces.filter((f) => f.status !== "rejected");
   const pct = famePercentiles(faces.map((f) => f.fame));
@@ -67,7 +69,10 @@ export function syncFaces(db: Db, faces: StoredFace[], force = false): boolean {
         media: f.image,
         credit: f.credit,
         prior: priorRating(pct[i]),
-        reviewed: f.status === "approved" ? "approved" : f.status === "rejected" ? "rejected" : null,
+        // Only rejections count as a person's decision. The approvals in faces.json
+        // were given in bulk without checking each photo, so the automatic
+        // photo checks decide what plays (see src/lib/guess/quality.ts).
+        reviewed: f.status === "rejected" ? "rejected" : null,
       });
     });
     retireMissing(db, SECTION, faces.map((f) => f.id));

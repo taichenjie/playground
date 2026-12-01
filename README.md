@@ -220,6 +220,6 @@ Code lives in `src/lib/guess/`:
 
 **Database.** The library is stored in SQLite at `data/guess.db`, which is git-ignored. Change the location with `GUESS_DB_PATH`. It uses Node's built-in `node:sqlite` driver, so it needs Node 22.5 or later. Who's That? copies `faces.json` into it automatically whenever that file changes. At launch the same schema moves to hosted SQLite (Cloudflare D1 or Turso).
 
-**Photo checks.** Run `npm run photos:check` (add `--all` to re-measure everything). It measures size, exposure and sharpness. Photos that pass go into play without manual review; a person's approve or reject on the review page always wins. Photos of people also need the face check (one face, clear, uncovered, in frame) before they can pass on their own.
+**Photo checks.** Run `npm run photos:check` (add `--all` to re-measure everything). It measures size, exposure and sharpness, and for people the face: exactly one, detected clearly, big enough in the square the game shows, eyes and mouth not covered (dark glasses, masks, microphones). Photos that pass go into play with no manual review; only a rejection on the review page overrides them. Run it after `npm run faces` adds photos, because new photos don't play until they're checked. Face detection uses the Human library (dev-only, with its models bundled, so nothing is fetched). To check the checks by eye, `node scripts/lib/contact-sheet.ts failed` makes contact sheets in `data/sheets/`.
 
 **Player reports.** Players can report a photo; three reports take it out of play.

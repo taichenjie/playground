@@ -21,7 +21,7 @@ const MIN_FACE = 0.5;
 /** A face at least this large relative to the main face counts as a second person; blurred bystanders don't. */
 const SECOND_FACE_SIZE = 0.5;
 /** Share of the face box that must be inside the visible square. */
-const IN_VIEW = 0.8;
+const IN_VIEW = 0.5;
 
 type Box = [number, number, number, number];
 type HumanFace = { score: number; boxScore: number; faceScore: number; box: Box; mesh: number[][]; annotations: Record<string, number[][]> };
@@ -187,10 +187,13 @@ export async function measureFace(file: string): Promise<FaceMetrics & { detail?
   // The game shows a square: tall photos cropped from the top, wide ones from the middle.
   const side = Math.min(info.width, info.height);
   const sq = info.height > info.width ? { x: 0, y: 0 } : { x: (info.width - side) / 2, y: 0 };
-  // A head touching the edge is fine; most of the face must be in view.
+  // Tight close-ups are fine; what matters is that the face itself is in view.
   const overlapW = Math.max(0, Math.min(x + w, sq.x + side) - Math.max(x, sq.x));
   const overlapH = Math.max(0, Math.min(y + h, sq.y + side) - Math.max(y, sq.y));
-  const inFrame = (overlapW * overlapH) / Math.max(1, w * h) >= IN_VIEW;
+  const cx = x + w / 2;
+  const cy = y + h / 2;
+  const centred = cx >= sq.x && cx <= sq.x + side && cy >= sq.y && cy <= sq.y + side;
+  const inFrame = centred && (overlapW * overlapH) / Math.max(1, w * h) >= IN_VIEW;
   const detail = features(img, main);
   return {
     count,
@@ -210,10 +213,11 @@ export async function measureFace(file: string): Promise<FaceMetrics & { detail?
  * with dark glasses or a mask painted on:
  *   texture (spread) uncovered eyes ≥ 17, mouths ≥ 20; painted-on covers ≈ 0
  *   eye brightness vs cheeks: uncovered ≥ 0.28; dark glasses ≤ 0.15
- * Real glasses and masks have folds and reflections, so the limits sit
- * between those groups rather than at zero.
+ * then checked by eye against real photos: opaque dark glasses put both
+ * eyes under about 0.32 of the cheeks. Mirrored and lightly tinted lenses
+ * measure like bare eyes and are NOT caught by these rules.
  */
-export const COVER = { flatEye: 10, darkEye: 0.3, darkEyeTexture: 25, flatMouth: 12, maskColour: 0.08, maskTexture: 22 };
+export const COVER = { flatEye: 10, darkEye: 0.32, flatMouth: 12, maskColour: 0.08, maskTexture: 22 };
 
 /** Share of the eyes and mouth that look uncovered, 0–1. */
 export function visibleShare(d: ReturnType<typeof features>): number {
@@ -221,7 +225,8 @@ export function visibleShare(d: ReturnType<typeof features>): number {
   const parts: boolean[] = [];
   const eyes = d.eyes.filter(Boolean) as NonNullable<(typeof d.eyes)[number]>[];
   // Dark glasses cover both eyes; one eye in shadow is just lighting.
-  const dark = (e: (typeof eyes)[number]) => e.mean / Math.max(1, d.cheek!.mean) < COVER.darkEye && e.sd < COVER.darkEyeTexture;
+  // Reflections give dark lenses texture, so only brightness counts here.
+  const dark = (e: (typeof eyes)[number]) => e.mean / Math.max(1, d.cheek!.mean) < COVER.darkEye;
   const glasses = eyes.length === 2 && eyes.every(dark);
   for (const e of eyes) parts.push(!(glasses || e.sd < COVER.flatEye));
   if (d.mouth) {

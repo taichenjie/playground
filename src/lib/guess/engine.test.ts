@@ -83,6 +83,15 @@ describe("library database", () => {
     assert.deepEqual(queryClues(db, "people").map((c) => c.clueId), ["faker-1", "son-1"]);
   });
 
+  it("lets the checks decide again when a person's decision is withdrawn", () => {
+    const db = seed();
+    setQuality(db, "son-1", { passed: false }, false);
+    upsertClue(db, { id: "son-1", answerId: "son", media: "faces/son.webp", credit: {}, prior: 1500, reviewed: "approved" });
+    assert.equal(queryClues(db, "people").length, 1, "approved by a person");
+    upsertClue(db, { id: "son-1", answerId: "son", media: "faces/son.webp", credit: {}, prior: 1500, reviewed: null });
+    assert.equal(queryClues(db, "people").length, 0, "back to the failed check");
+  });
+
   it("never lets the automatic checks override a person", () => {
     const db = seed();
     upsertClue(db, { id: "son-1", answerId: "son", media: "faces/son.webp", credit: {}, prior: 1500, reviewed: "rejected" });
