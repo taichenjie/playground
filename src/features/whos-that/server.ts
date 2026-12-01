@@ -1,90 +1,87 @@
 import "server-only";
+import { join } from "node:path";
 import { puzzleNumberFor } from "@/lib/daily";
+import { getClue, namesIn, openDb, queryClues, recordPlay, reportClue, type Db } from "@/lib/guess/db";
 import allFaces from "./faces.json";
-import {
-  CATEGORY_LABEL,
-  dailyRound,
-  initials,
-  judge,
-  optionCounts,
-  pickRound,
-  poolFor,
-  revealed,
-  singleNames,
-  words,
-  type Face,
-  type Filters,
-  type Hidden,
-} from "./logic.ts";
-import { NICKNAMES } from "./nicknames.ts";
+import { SECTION, syncFaces, toFace, type PlayFace, type StoredFace } from "./library.ts";
+import { CATEGORY_LABEL, SECONDS, dailyRound, initials, judge, optionCounts, pickRound, poolFor, revealed, type Filters, type Hidden } from "./logic.ts";
 
 /*
- * Server-side access to the face library. The browser only ever gets photo
- * keys for faces still in play; names, credits and answer checking stay here.
+ * Who's That? on the shared Guess engine. The browser only ever gets photo
+ * keys for faces still in play; names, credits, answer checking and the
+ * difficulty ratings stay here, in the Guess database.
  */
-
-type Stored = Face & { qid: string; status: "unreviewed" | "approved" | "rejected" };
 
 const dev = process.env.NODE_ENV === "development";
+const DB_PATH = process.env.GUESS_DB_PATH ?? join(process.cwd(), "data", "guess.db");
 
-/**
- * Accepted answers for a face: Wikidata aliases, listed nicknames, and the
- * first name or surname alone where the one-name rule allows it (see
- * singleNames). Other one-word aliases that are just part of the full name
- * ("Woods" from Wikidata) are dropped, so the rule alone decides those.
- */
-function answersOf(f: Stored, library: Stored[]): string[] {
-  const full = words(f.name);
-  const kept = f.aliases.filter((a) => {
-    const w = words(a);
-    return !(full.length >= 2 && w.length === 1 && full.includes(w[0]));
-  });
-  return [...new Set([...kept, ...singleNames(f, library), ...(NICKNAMES[f.name] ?? [])])];
+// One connection per server process (kept across hot reloads while developing).
+const g = globalThis as { __guessDb?: Db };
+
+function db(): Db {
+  g.__guessDb ??= openDb(DB_PATH);
+  // Picks up new faces and review decisions whenever faces.json changes.
+  syncFaces(g.__guessDb, allFaces as unknown as StoredFace[]);
+  return g.__guessDb;
 }
 
-const raw = allFaces as unknown as Stored[];
-const pool = raw.filter((f) => f.status !== "rejected");
-const stored = raw.map((f) => ({ ...f, aliases: answersOf(f, pool) }));
-
 /**
- * Faces that can be played. Only approved ones — except while developing,
- * where unreviewed faces fill in so the game can be tried before review.
+ * Faces that can be played: approved by a person or passed the automatic
+ * checks. While developing, before anything is approved, unchecked faces
+ * fill in so the game can be tried.
  */
-function playable(): Face[] {
-  const approved = stored.filter((f) => f.status === "approved");
-  return approved.length >= 40 || !dev ? approved : stored.filter((f) => f.status !== "rejected");
+function playable(): PlayFace[] {
+  const faces = queryClues(db(), SECTION).map(toFace);
+  if (faces.length >= 40 || !dev) return faces;
+  return (allFaces as unknown as StoredFace[]).filter((f) => f.status !== "rejected").map((f) => ({ ...f, answerId: f.id, rating: -f.fame }));
 }
 
-const faces = playable();
-const byId = new Map(faces.map((f) => [f.id, f]));
-const hide = (f: Face): Hidden => ({ id: f.id, image: f.image });
+const hide = (f: PlayFace): Hidden => ({ id: f.id, image: f.image });
 
 /** The server's own puzzle number; clients may be a day either side because of time zones. */
 export const serverPuzzle = () => puzzleNumberFor(new Date());
 
-export const dailyFaces = (day: number) => dailyRound(faces, day).map(hide);
+export const dailyFaces = (day: number) => dailyRound(playable(), day).map(hide);
 
 /** A fresh free-play round, avoiding faces the player has seen recently where possible. */
 export function freeRound(filters: Filters, seen: string[]) {
-  const pool = poolFor(faces, filters);
+  const pool = poolFor(playable(), filters);
   return { faces: pickRound(pool, filters, Math.random, new Set(seen)).map(hide), pool: pool.length };
 }
 
-export const options = (filters: Filters) => optionCounts(faces, filters);
+export const options = (filters: Filters) => optionCounts(playable(), filters);
 
-export function guess(id: string, typed: string) {
-  const face = byId.get(id);
-  if (!face) return null;
-  const verdict = judge(typed.slice(0, 80), face, faces);
-  return verdict.correct ? { ...verdict, face: revealed(face) } : verdict;
+const face = (clueId: string) => {
+  const row = getClue(db(), clueId);
+  return row ? toFace(row) : null;
+};
+
+/** Checks a typed answer; a correct one counts as a play for the photo's difficulty rating. */
+export function guess(clueId: string, typed: string, play: { seconds: number; hint: boolean }) {
+  const f = face(clueId);
+  if (!f) return null;
+  const verdict = judge(typed.slice(0, 80), { id: f.answerId, name: f.name, aliases: f.aliases }, namesIn(db(), SECTION));
+  if (!verdict.correct) return verdict;
+  recordPlay(db(), clueId, { correct: true, seconds: play.seconds, hint: play.hint }, SECONDS);
+  return { ...verdict, face: revealed(f) };
 }
 
-export function hint(id: string) {
-  const face = byId.get(id);
-  return face ? { category: CATEGORY_LABEL[face.category], initials: initials(face.name) } : null;
+export function hint(clueId: string) {
+  const f = face(clueId);
+  return f ? { category: CATEGORY_LABEL[f.category], initials: initials(f.name) } : null;
 }
 
-export function reveal(id: string) {
-  const face = byId.get(id);
-  return face ? { face: revealed(face) } : null;
+/** Shows who it was. `missed` records the face as a miss for its difficulty rating. */
+export function reveal(clueId: string, missed: boolean, play: { seconds: number; hint: boolean }) {
+  const f = face(clueId);
+  if (!f) return null;
+  if (missed) recordPlay(db(), clueId, { correct: false, seconds: play.seconds, hint: play.hint }, SECONDS);
+  return { face: revealed(f) };
+}
+
+/** A player flagged the photo as wrong or unusable; enough reports take it out of play. */
+export function report(clueId: string) {
+  if (!getClue(db(), clueId)) return null;
+  reportClue(db(), clueId);
+  return { ok: true };
 }

@@ -45,3 +45,6 @@ next-env.d.ts
 
 # Who's That? photos: rebuilt by `npm run faces`, hosted on Cloudflare R2
 /public/faces/
+
+# Guess library database (local SQLite; moves to hosted D1/Turso at launch)
+/data/

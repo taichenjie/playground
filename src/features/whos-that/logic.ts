@@ -1,9 +1,17 @@
 /*
- * Who's That? rules: filters, picking a round, judging typed answers and
- * scoring. Pure, no browser or server APIs.
+ * Who's That? rules: filters, picking a round and one-name answers.
+ * Answer checking and scoring live in the shared Guess engine (src/lib/guess).
+ * Pure, no browser or server APIs.
  */
 
 import { mulberry32 } from "../../lib/daily.ts";
+import { normalize, words } from "../../lib/guess/judge.ts";
+import { ROUND } from "../../lib/guess/scoring.ts";
+import { byLevel, type Level } from "../../lib/guess/filters.ts";
+
+// Shared Guess engine pieces, re-exported so existing imports keep working.
+export * from "../../lib/guess/judge.ts";
+export * from "../../lib/guess/scoring.ts";
 
 export type Category = "athletes" | "singers" | "actors" | "comedians" | "creators" | "public";
 export const CATEGORIES: Category[] = ["athletes", "singers", "actors", "comedians", "creators", "public"];
@@ -65,14 +73,12 @@ export const revealed = (f: Face): Revealed => ({
   credit: f.credit,
 });
 
-export const ROUND = 10;
-export const SECONDS = 15;
 export const MAX_GUESSES = 3;
 
 /* ---------- Filters ---------- */
 
 export type RegionFilter = "world" | Exclude<Region, "other">;
-export type Level = "easy" | "normal" | "hard";
+export type { Level };
 export type Era = "all" | "legends" | "now";
 
 export type Filters = { cat: Selection; region: RegionFilter; level: Level; era: Era; sport: string };
@@ -139,7 +145,8 @@ export function filtersQuery(f: Filters) {
 
 export const isDaily = (f: Filters) => filtersQuery(f) === filtersQuery(DAILY);
 
-type Meta = Pick<Face, "id" | "category" | "korean" | "region" | "born" | "sport" | "fame">;
+/** A clue's difficulty rating from the Guess engine, when it has one (higher is harder). */
+type Meta = Pick<Face, "id" | "category" | "korean" | "region" | "born" | "sport" | "fame"> & { rating?: number };
 
 export function inCategory(f: Pick<Face, "category">, sel: Selection) {
   if (sel === "mix") return true;
@@ -160,13 +167,13 @@ function matching<T extends Meta>(faces: T[], f: Filters): T[] {
 
 /**
  * The pool a round is drawn from. Difficulty is relative to the other
- * filters: Easy is the best-known third of what's left, Hard the less-known half.
+ * filters: Easy is the lowest-rated third of what's left, Hard the
+ * highest-rated half. Ratings learn from play; without one, fame stands in.
  */
 export function poolFor<T extends Meta>(faces: T[], f: Filters): T[] {
   const pool = matching(faces, f);
-  if (f.level === "normal") return pool;
-  const byFame = [...pool].sort((a, b) => b.fame - a.fame || a.id.localeCompare(b.id));
-  return f.level === "easy" ? byFame.slice(0, Math.ceil(byFame.length / 3)) : byFame.slice(Math.floor(byFame.length / 2));
+  const scored = pool.map((x) => ({ x, id: x.id, rating: x.rating ?? -x.fame }));
+  return byLevel(scored, f.level).map((s) => s.x);
 }
 
 /** Pool sizes for each choice, holding the other filters fixed, so the menu can grey out thin ones. */
@@ -237,113 +244,6 @@ export function pickRound<T extends Meta>(pool: T[], f: Filters, rand: () => num
 
 /** Today's shared round. */
 export const dailyRound = <T extends Meta>(faces: T[], day: number) => pickRound(poolFor(faces, DAILY), DAILY, mulberry32(hash(`whos-that:daily:${day}`)));
-
-/* ---------- Judging typed answers ---------- */
-
-/** Lower-case, no accents, no punctuation or spaces: "Beyoncé" → "beyonce", "O'Neal" → "oneal". Hangul is split into letters. */
-export function normalize(s: string) {
-  return s
-    .normalize("NFKD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, "");
-}
-
-/** Words of a name, each normalized: "Son Heung-min (footballer)" → ["son", "heungmin"]. */
-export const words = (s: string) =>
-  s
-    .replace(/\(.*?\)/g, " ")
-    .split(/\s+/)
-    .map(normalize)
-    .filter(Boolean);
-
-/** Edit distance where a swap of two neighbouring letters counts as one slip. */
-export function slips(a: string, b: string) {
-  const m = a.length;
-  const n = b.length;
-  // Never below the length gap; past 6 (more than any allowance) the exact figure doesn't matter.
-  if (Math.abs(m - n) > 6) return Math.abs(m - n);
-  let prev2: number[] = [];
-  let prev = Array.from({ length: n + 1 }, (_, j) => j);
-  for (let i = 1; i <= m; i++) {
-    const cur = [i];
-    for (let j = 1; j <= n; j++) {
-      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
-      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost);
-      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) cur[j] = Math.min(cur[j], prev2[j - 2] + 1);
-    }
-    prev2 = prev;
-    prev = cur;
-  }
-  return prev[n];
-}
-
-const JAMO = /[ᄀ-ᇿ]/;
-/**
- * Slips allowed in one word of a name: none up to 4 letters, 1 up to 7,
- * 2 beyond. Hangul names allow one slipped letter from three syllables up.
- */
-export function allowance(word: string) {
-  if (JAMO.test(word)) return (word.match(/[ᄀ-ᄒ]/g)?.length ?? 0) >= 3 ? 1 : 0;
-  return word.length <= 4 ? 0 : word.length <= 7 ? 1 : 2;
-}
-
-function permutations<T>(xs: T[]): T[][] {
-  if (xs.length <= 1 || xs.length > 3) return [xs];
-  return xs.flatMap((x, i) => permutations([...xs.slice(0, i), ...xs.slice(i + 1)]).map((rest) => [x, ...rest]));
-}
-
-/**
- * Slips between a guess and one accepted form of a name, or Infinity if the
- * guess doesn't cover the whole name. Words may come in any order ("Taemin Lee"),
- * and spacing doesn't matter ("heungmin" / "heung min").
- */
-export function distance(guess: string[], form: string[], limit = true) {
-  if (!guess.length || !form.length) return Infinity;
-  let best = Infinity;
-  const allowed = form.reduce((s, w) => s + allowance(w), 0);
-  for (const order of permutations(form)) {
-    if (guess.length === order.length) {
-      let d = 0;
-      for (let i = 0; i < order.length && d < Infinity; i++) {
-        const s = slips(guess[i], order[i]);
-        d = limit && s > allowance(order[i]) ? Infinity : d + s;
-      }
-      best = Math.min(best, d);
-    }
-    // Spacing differs ("heungmin" vs "heung min"): compare the whole name instead.
-    if (guess.length !== order.length || !limit) {
-      const s = slips(guess.join(""), order.join(""));
-      if (!limit || s <= allowed) best = Math.min(best, s);
-    }
-  }
-  return best;
-}
-
-const forms = (f: Pick<Face, "name" | "aliases">) => [f.name, ...f.aliases].map(words).filter((w) => w.length > 0);
-
-export type Verdict = { correct: boolean; forgiven: boolean };
-
-/**
- * Judges a typed answer. It must name the whole person (full name, stage
- * name, Korean name or a listed nickname); small typos are forgiven, but not
- * when the guess is as close to someone else in the library.
- */
-export function judge(guess: string, face: Pick<Face, "id" | "name" | "aliases">, everyone: Pick<Face, "id" | "name" | "aliases">[] = []): Verdict {
-  const g = words(guess);
-  if (!g.length) return { correct: false, forgiven: false };
-  const d = Math.min(...forms(face).map((form) => distance(g, form)));
-  if (d === 0) return { correct: true, forgiven: false };
-  if (d === Infinity) return { correct: false, forgiven: false };
-  for (const other of everyone) {
-    if (other.id === face.id) continue;
-    if (forms(other).some((form) => distance(g, form, false) <= d)) return { correct: false, forgiven: false };
-  }
-  return { correct: true, forgiven: true };
-}
-
-export const isCorrect = (guess: string, f: Pick<Face, "id" | "name" | "aliases">, everyone?: Pick<Face, "id" | "name" | "aliases">[]) =>
-  judge(guess, f, everyone).correct;
 
 /* ---------- One-name answers ---------- */
 
@@ -440,110 +340,4 @@ export function singleNames(face: Named, library: Named[]): string[] {
     out.push(word);
   }
   return out;
-}
-
-export function initials(name: string) {
-  return words(name.replace(/-/g, " "))
-    .map((w) => `${w[0].toUpperCase()}.`)
-    .join(" ");
-}
-
-/* ---------- Scoring ---------- */
-
-/** typed: what the player entered for the guess that counted; forgiven: accepted despite a typo. */
-export type Answer = { correct: boolean; seconds: number; hint: boolean; guesses: number; typed?: string; forgiven?: boolean };
-
-export type TierId = "lightning" | "blazing" | "quick" | "steady" | "close" | "buzzer" | "missed";
-
-export type Tier = {
-  id: TierId;
-  label: string;
-  icon: string;
-  /** Answered within this many seconds. */
-  within: number;
-  points: number;
-  /** Badge colour, and text colour that reads on it. */
-  color: string;
-  ink: string;
-  /** Share-text square. */
-  square: string;
-};
-
-/**
- * Speed tiers, fastest first. Points are fixed per tier so every answer shows
- * a clear +N; the colours climb like loot rarities, from grey up to gold.
- */
-export const TIERS: Tier[] = [
-  { id: "lightning", label: "Lightning", icon: "⚡", within: 2, points: 250, color: "#ffc53d", ink: "#141414", square: "🟨" },
-  { id: "blazing", label: "Blazing", icon: "🔥", within: 4, points: 200, color: "#ff8a3d", ink: "#141414", square: "🟧" },
-  { id: "quick", label: "Quick", icon: "✦", within: 6.5, points: 160, color: "#a78bfa", ink: "#141414", square: "🟪" },
-  { id: "steady", label: "Steady", icon: "●", within: 9.5, points: 130, color: "#4ea8ff", ink: "#141414", square: "🟦" },
-  { id: "close", label: "Close call", icon: "◐", within: 13, points: 110, color: "#3ecf8e", ink: "#141414", square: "🟩" },
-  { id: "buzzer", label: "Buzzer beater", icon: "⏱", within: SECONDS, points: 100, color: "#d9d2c5", ink: "#141414", square: "⬜" },
-];
-
-export const MISSED: Tier = {
-  id: "missed",
-  label: "Missed",
-  icon: "✕",
-  within: Infinity,
-  points: 0,
-  color: "#141414",
-  ink: "#f3ede2",
-  square: "⬛",
-};
-
-/** The tier for an answer time (or for the clock right now, while playing). */
-export const tierAt = (seconds: number) => TIERS.find((t) => seconds <= t.within) ?? TIERS.at(-1)!;
-
-export const tierFor = (a: Answer) => (a.correct ? tierAt(a.seconds) : MISSED);
-
-/** The tier's points; a hint halves them. */
-export function pointsFor(a: Answer) {
-  if (!a.correct) return 0;
-  const p = tierAt(a.seconds).points;
-  return a.hint ? Math.round(p / 2) : p;
-}
-
-export const MAX_SCORE = ROUND * TIERS[0].points;
-
-export const scoreOf = (answers: Answer[]) => answers.reduce((s, a) => s + pointsFor(a), 0);
-
-/** Share-text square for an answer. */
-export const tile = (a: Answer) => tierFor(a).square;
-
-/** A title for the day's total. */
-export function rankFor(score: number) {
-  const ranks: [number, string][] = [
-    [2200, "Face oracle"],
-    [1700, "Paparazzi"],
-    [1200, "Red-carpet regular"],
-    [700, "Fan in the crowd"],
-    [1, "Squinting at the screen"],
-    [0, "Who are these people?"],
-  ];
-  return ranks.find(([min]) => score >= min)![1];
-}
-
-/** Round summary for the results page. */
-export function summarize(answers: Answer[]) {
-  const right = answers.filter((a) => a.correct);
-  const times = right.map((a) => a.seconds);
-  const counts = new Map<TierId, number>();
-  for (const a of answers) counts.set(tierFor(a).id, (counts.get(tierFor(a).id) ?? 0) + 1);
-  let best = 0;
-  let run = 0;
-  for (const a of answers) {
-    run = a.correct ? run + 1 : 0;
-    best = Math.max(best, run);
-  }
-  return {
-    right: right.length,
-    score: scoreOf(answers),
-    average: times.length ? times.reduce((s, t) => s + t, 0) / times.length : null,
-    fastest: times.length ? Math.min(...times) : null,
-    hints: answers.filter((a) => a.hint).length,
-    bestRun: best,
-    counts,
-  };
 }

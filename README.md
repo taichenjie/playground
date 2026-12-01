@@ -206,3 +206,20 @@ The blackjack table implements **"Blackjack (RWS) Game Rules, Version 5"** (effe
 - `engine.ts` — pure no-limit cash-game state machine (blinds, heads-up rules, minimum raises, incomplete all-ins, side pots, split pots). No UI or browser code, so it can run on a game server when multiplayer arrives. Fuzz-tested over 2,000 random hands for chip conservation.
 - `bots.ts` — Chen-formula preflop + Monte Carlo equity postflop, pot odds, position, personalities; four difficulties (expert reads your tendencies).
 - `session.ts` — buy-in from the bankroll; the table stack is saved after every action and returned to the bankroll if the page is closed.
+
+## Guess engine (shared by every "Guess the X" section)
+
+Code lives in `src/lib/guess/`:
+
+- `judge.ts`: typed-answer checking with typo tolerance.
+- `scoring.ts`: speed tiers and points.
+- `filters.ts`: facet filters (values OR'd within a facet, facets AND'd) and difficulty that is relative to the filtered pool.
+- `rating.ts`: per-photo difficulty ratings. They start from fame, then learn from every correct answer and miss.
+- `quality.ts`: automatic photo checks.
+- `db.ts`: the library database.
+
+**Database.** The library is stored in SQLite at `data/guess.db`, which is git-ignored. Change the location with `GUESS_DB_PATH`. It uses Node's built-in `node:sqlite` driver, so it needs Node 22.5 or later. Who's That? copies `faces.json` into it automatically whenever that file changes. At launch the same schema moves to hosted SQLite (Cloudflare D1 or Turso).
+
+**Photo checks.** Run `npm run photos:check` (add `--all` to re-measure everything). It measures size, exposure and sharpness. Photos that pass go into play without manual review; a person's approve or reject on the review page always wins. Photos of people also need the face check (one face, clear, uncovered, in frame) before they can pass on their own.
+
+**Player reports.** Players can report a photo; three reports take it out of play.

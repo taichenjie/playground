@@ -1,0 +1,105 @@
+/*
+ * Who's That? on the shared Guess engine: loads faces.json (the photo
+ * builder's output and the review decisions) into the "people" section of
+ * the Guess database, and turns database rows back into faces.
+ *
+ * No "server-only" here so the command-line scripts can use it too; only
+ * server.ts and the scripts import it.
+ */
+
+import { famePercentiles, priorRating } from "../../lib/guess/rating.ts";
+import { getMeta, retireMissing, setMeta, upsertAnswer, upsertClue, type ClueRow, type Db } from "../../lib/guess/db.ts";
+import { hash, singleNames, words, type Category, type Face, type Region } from "./logic.ts";
+import { NICKNAMES } from "./nicknames.ts";
+
+export const SECTION = "people";
+
+export type StoredFace = Face & { qid: string; status: "unreviewed" | "approved" | "rejected" };
+
+/**
+ * Accepted answers for a face: Wikidata aliases, listed nicknames, and the
+ * first name or surname alone where the one-name rule allows it (see
+ * singleNames). Other one-word aliases that are just part of the full name
+ * ("Woods" from Wikidata) are dropped, so the rule alone decides those.
+ */
+export function answersOf(f: StoredFace, library: StoredFace[]): string[] {
+  const full = words(f.name);
+  const kept = f.aliases.filter((a) => {
+    const w = words(a);
+    return !(full.length >= 2 && w.length === 1 && full.includes(w[0]));
+  });
+  return [...new Set([...kept, ...singleNames(f, library), ...(NICKNAMES[f.name] ?? [])])];
+}
+
+/** A clue's id is its photo's file name, so a replaced photo gets a fresh rating. */
+export const clueIdFor = (image: string) => image.replace(/^.*\//, "").replace(/\.\w+$/, "");
+
+/**
+ * Copies faces.json into the database when it has changed since the last
+ * sync. Ratings, plays and quality results already in the database are kept.
+ */
+export function syncFaces(db: Db, faces: StoredFace[], force = false): boolean {
+  const version = String(hash(JSON.stringify(faces) + JSON.stringify(NICKNAMES)));
+  if (!force && getMeta(db, "people:source") === version) return false;
+  const pool = faces.filter((f) => f.status !== "rejected");
+  const pct = famePercentiles(faces.map((f) => f.fame));
+  db.exec("BEGIN");
+  try {
+    faces.forEach((f, i) => {
+      upsertAnswer(db, {
+        id: f.id,
+        section: SECTION,
+        name: f.name,
+        aliases: answersOf(f, pool),
+        fame: f.fame,
+        facets: {
+          category: [f.category],
+          region: [f.region],
+          country: f.country ? [f.country] : [],
+          korean: [f.korean ? "yes" : "no"],
+          sport: f.sport ? [f.sport] : [],
+          born: f.born ? [String(f.born)] : [],
+        },
+      });
+      upsertClue(db, {
+        id: clueIdFor(f.image),
+        answerId: f.id,
+        media: f.image,
+        credit: f.credit,
+        prior: priorRating(pct[i]),
+        reviewed: f.status === "approved" ? "approved" : f.status === "rejected" ? "rejected" : null,
+      });
+    });
+    retireMissing(db, SECTION, faces.map((f) => f.id));
+    setMeta(db, "people:source", version);
+    db.exec("COMMIT");
+  } catch (e) {
+    db.exec("ROLLBACK");
+    throw e;
+  }
+  return true;
+}
+
+export type PlayFace = Face & { rating: number; answerId: string };
+
+/** A database row as a face. Its id is the clue (photo) id, which is what the browser sees. */
+export function toFace(r: ClueRow): PlayFace {
+  const one = (k: string) => r.facets[k]?.[0];
+  const born = Number(one("born"));
+  return {
+    id: r.clueId,
+    answerId: r.answerId,
+    name: r.name,
+    aliases: r.aliases,
+    category: one("category") as Category,
+    korean: one("korean") === "yes",
+    image: r.media,
+    credit: r.credit as Face["credit"],
+    region: (one("region") ?? "other") as Region,
+    country: one("country"),
+    born: Number.isFinite(born) && born > 0 ? born : null,
+    sport: one("sport") ?? null,
+    fame: r.fame,
+    rating: r.rating,
+  };
+}

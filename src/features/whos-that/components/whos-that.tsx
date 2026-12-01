@@ -82,7 +82,10 @@ const post = async <T,>(url: string, body: unknown): Promise<T> => {
   if (!res.ok) throw new Error(data.error ?? "Something went wrong");
   return data as T;
 };
-const faceApi = <T,>(body: { id: string; action: "guess" | "hint" | "reveal"; guess?: string }) => post<T>("/api/whos-that/face", body);
+type FaceRequest = { id: string; action: "guess" | "hint" | "reveal" | "report"; guess?: string; seconds?: number; hint?: boolean; missed?: boolean };
+const faceApi = <T,>(body: FaceRequest) => post<T>("/api/whos-that/face", body);
+/** How a face went, sent with guesses and misses so the server can learn each photo's difficulty. */
+type PlayInfo = { seconds: number; hint: boolean };
 type GuessResult = { correct: boolean; forgiven: boolean; face?: Revealed };
 
 const plain = (name: string) => name.replace(/\s*\(.*\)$/, "");
@@ -181,9 +184,9 @@ function Game({ puzzle, params }: { puzzle: number; params: URLSearchParams }) {
     window.setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 60);
   };
 
-  /** Fills in a face's name after it ends, for the reveal and the results page. */
-  const fetchReveal = (i: number, id: string, m: Mode) => {
-    faceApi<{ face: Revealed }>({ id, action: "reveal" })
+  /** Fills in a face's name after it ends, for the reveal and the results page. `missed` records it as a miss. */
+  const fetchReveal = (i: number, id: string, m: Mode, missed?: PlayInfo) => {
+    faceApi<{ face: Revealed }>({ id, action: "reveal", ...(missed ? { missed: true, ...missed } : {}) })
       .then(({ face: r }) => {
         setRevealed((prev) => Object.assign([...prev], { [i]: r }));
         // If the round already ended, fill the name into the results too.
@@ -233,7 +236,7 @@ function Game({ puzzle, params }: { puzzle: number; params: URLSearchParams }) {
       if (live.started === ans.length && ans.length < live.faces.length) {
         ans = [...ans, { correct: false, seconds: SECONDS, hint: false, guesses: 0 }];
         update((s) => ({ ...s, live: { ...live, answers: ans } }));
-        fetchReveal(ans.length - 1, live.faces[ans.length - 1].id, "daily");
+        fetchReveal(ans.length - 1, live.faces[ans.length - 1].id, "daily", { seconds: SECONDS, hint: false });
       }
       setFaces(live.faces);
       setAnswers(ans);
@@ -295,7 +298,7 @@ function Game({ puzzle, params }: { puzzle: number; params: URLSearchParams }) {
     const nextAnswers = [...answers, a];
     setAnswers(nextAnswers);
     if (opts.face) setRevealed((prev) => Object.assign([...prev], { [index]: opts.face }));
-    else fetchReveal(index, face.id, mode);
+    else fetchReveal(index, face.id, mode, { seconds: Math.min(SECONDS, elapsed), hint: !!hint });
     if (mode === "daily") {
       const got = opts.face;
       update((s) =>
@@ -329,7 +332,7 @@ function Game({ puzzle, params }: { puzzle: number; params: URLSearchParams }) {
     const myTurn = turn.current;
     setChecking(true);
     try {
-      const r = await faceApi<GuessResult>({ id: face.id, action: "guess", guess: value });
+      const r = await faceApi<GuessResult>({ id: face.id, action: "guess", guess: value, seconds: Math.min(SECONDS, elapsed), hint: !!hint });
       if (turn.current !== myTurn) return; // the clock ran out meanwhile
       if (r.correct) return finishFace(true, { typed: value, forgiven: r.forgiven, face: r.face });
       const g = guesses + 1;
@@ -369,7 +372,7 @@ function Game({ puzzle, params }: { puzzle: number; params: URLSearchParams }) {
       const missed: Answer = { correct: false, seconds: Math.min(SECONDS, elapsed), hint: !!hint, guesses };
       const ans = [...answers, missed];
       update((s) => (s.live ? { ...s, live: { ...s.live, answers: ans } } : s));
-      fetchReveal(index, face.id, "daily");
+      fetchReveal(index, face.id, "daily", { seconds: Math.min(SECONDS, elapsed), hint: !!hint });
     }
     turn.current++;
     setPhase("menu");
@@ -591,7 +594,7 @@ function Game({ puzzle, params }: { puzzle: number; params: URLSearchParams }) {
               ) : (
                 shown.credit.license
               )}{" "}
-              · via Wikimedia Commons
+              · via Wikimedia Commons · <ReportPhoto id={shown.id} />
             </p>
           )}
         </div>
@@ -676,6 +679,25 @@ function Game({ puzzle, params }: { puzzle: number; params: URLSearchParams }) {
         </div>
       </div>
     </div>
+  );
+}
+
+/** "Wrong person or bad photo?" — enough reports take a photo out of play until it's checked. */
+function ReportPhoto({ id }: { id: string }) {
+  const [sent, setSent] = useState<string | null>(null);
+  if (sent === id) return <span>Thanks, reported</span>;
+  return (
+    <button
+      type="button"
+      className="underline"
+      onClick={() => {
+        setSent(id);
+        faceApi({ id, action: "report" }).catch(() => {});
+      }}
+      title="Wrong person, someone else in the frame, or a bad photo? Let us know."
+    >
+      ⚑ Report photo
+    </button>
   );
 }
 
