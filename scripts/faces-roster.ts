@@ -5,7 +5,7 @@
  * image (property P18) on Wikimedia Commons.
  *
  * Append freely. Run `npm run faces` afterwards, then review new faces at
- * /whos-that/review before they appear in the game.
+ * /guess/review before they appear in the game.
  */
 
 export type Category = "athletes" | "singers" | "actors" | "comedians" | "creators" | "public";

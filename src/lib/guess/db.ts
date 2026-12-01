@@ -7,7 +7,10 @@
  *            (sport = Football; team = Barcelona, Inter Miami, Argentina)
  *   clues    the photos shown for an answer, each with its own difficulty
  *            rating, automatic quality results and review status
- *   plays    one row per answered clue, so ratings can be recomputed
+ *   plays    one row per answered clue, so ratings can be recomputed, with
+ *            the niche it was played in (the section and its filters)
+ *   niche_ratings  a clue's rating inside one niche ("athlete?sport=Football"),
+ *            learned from that niche's plays alone (see contextualRating)
  *
  * Runs on SQLite through Node's built-in driver. The same schema moves to a
  * hosted SQLite (Cloudflare D1 or Turso) when the site goes online.
@@ -70,7 +73,16 @@ CREATE TABLE IF NOT EXISTS plays (
   at INTEGER NOT NULL,
   correct INTEGER NOT NULL,
   seconds REAL NOT NULL,
-  hint INTEGER NOT NULL
+  hint INTEGER NOT NULL,
+  niche TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS niche_ratings (
+  clue_id TEXT NOT NULL,
+  niche TEXT NOT NULL,
+  rating REAL NOT NULL,
+  plays INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (niche, clue_id)
 );
 
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -81,6 +93,9 @@ export function openDb(path: string): Db {
   const db = new DatabaseSync(path);
   db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 3000;");
   db.exec(SCHEMA);
+  // Databases made before niches existed: add the column to their plays.
+  const cols = db.prepare("PRAGMA table_info(plays)").all() as { name: string }[];
+  if (!cols.some((c) => c.name === "niche")) db.exec("ALTER TABLE plays ADD COLUMN niche TEXT NOT NULL DEFAULT ''");
   return db;
 }
 
@@ -248,14 +263,34 @@ export function namesIn(db: Db, section: string): { id: string; name: string; al
 
 export type Play = { correct: boolean; seconds: number; hint: boolean };
 
-/** Logs a play and moves the clue's rating towards how hard players found it. */
-export function recordPlay(db: Db, clueId: string, play: Play, clock = 15) {
+/**
+ * Logs a play and moves the clue's rating towards how hard players found it:
+ * the overall rating, and the rating inside the niche the round was played
+ * in. A niche rating starts from the overall rating and then learns from
+ * that niche's plays only.
+ */
+export function recordPlay(db: Db, clueId: string, play: Play, clock = 15, niche = "") {
   const c = db.prepare("SELECT rating, plays FROM clues WHERE id = ?").get(clueId) as { rating: number; plays: number } | undefined;
   if (!c) return;
   const seconds = Math.min(clock, Math.max(0, Number(play.seconds) || 0));
-  const next = updateRating(c.rating, c.plays, playScore({ ...play, seconds }, clock));
-  db.prepare("UPDATE clues SET rating = ?, plays = plays + 1, correct = correct + ? WHERE id = ?").run(next, play.correct ? 1 : 0, clueId);
-  db.prepare("INSERT INTO plays (clue_id, at, correct, seconds, hint) VALUES (?, ?, ?, ?, ?)").run(clueId, Date.now(), play.correct ? 1 : 0, seconds, play.hint ? 1 : 0);
+  const score = playScore({ ...play, seconds }, clock);
+  db.prepare("UPDATE clues SET rating = ?, plays = plays + 1, correct = correct + ? WHERE id = ?").run(updateRating(c.rating, c.plays, score), play.correct ? 1 : 0, clueId);
+  db.prepare("INSERT INTO plays (clue_id, at, correct, seconds, hint, niche) VALUES (?, ?, ?, ?, ?, ?)").run(clueId, Date.now(), play.correct ? 1 : 0, seconds, play.hint ? 1 : 0, niche);
+  if (!niche) return;
+  const n = (db.prepare("SELECT rating, plays FROM niche_ratings WHERE niche = ? AND clue_id = ?").get(niche, clueId) as { rating: number; plays: number } | undefined) ?? {
+    rating: c.rating,
+    plays: 0,
+  };
+  db.prepare(
+    `INSERT INTO niche_ratings (clue_id, niche, rating, plays) VALUES (?, ?, ?, 1)
+     ON CONFLICT(niche, clue_id) DO UPDATE SET rating = excluded.rating, plays = niche_ratings.plays + 1`,
+  ).run(clueId, niche, updateRating(n.rating, n.plays, score));
+}
+
+/** Every clue's rating inside one niche, keyed by clue id. */
+export function nicheRatings(db: Db, niche: string): Map<string, { rating: number; plays: number }> {
+  const rows = db.prepare("SELECT clue_id, rating, plays FROM niche_ratings WHERE niche = ?").all(niche) as { clue_id: string; rating: number; plays: number }[];
+  return new Map(rows.map((r) => [r.clue_id, { rating: r.rating, plays: r.plays }]));
 }
 
 /** A player flagged a photo (wrong person, bad crop…). Enough reports take it out of play. */

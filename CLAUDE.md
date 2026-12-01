@@ -2,7 +2,7 @@
 
 # PLAYGROUND
 
-An entertainment site of short games in Next.js 16 (App Router, cacheComponents, Turbopack), React 19, Tailwind 4 and Motion. The sections are Daily Games, Music & TV, Sports, Who's That? and Casino. Section metadata lives in `src/features/sections.ts`, and each section's games live in `src/features/<section>/`. The README covers scripts, the photo pipeline and the project structure.
+An entertainment site of short games in Next.js 16 (App Router, cacheComponents, Turbopack), React 19, Tailwind 4 and Motion. The sections are Guess (the signature: Guess the Celebrity, Guess the Athlete and more to come), Daily Games, Music & TV, Sports and Casino. Section metadata lives in `src/features/sections.ts`, and each section's games live in `src/features/<section>/`. The README covers scripts, the photo pipeline and the project structure.
 
 ## Standing rules
 
@@ -14,7 +14,7 @@ An entertainment site of short games in Next.js 16 (App Router, cacheComponents,
 - **Credentials:** keys go in `.env.local` (git-ignored). Never handle or type in secrets; the user creates accounts and keys themselves.
 - **Approval at milestones.** Plan bigger features first, and build only after the user agrees.
 - **Git:** commit, merge or push only when the user asks. Work on `casino-floor` (or a feature branch); `main` is fast-forwarded and pushed on request. End commit messages with the Co-Authored-By line.
-- **Going live:** nothing goes live and nothing is deployed without the user's explicit yes. The Who's That? photos (`public/faces/`) are git-ignored and must reach Cloudflare R2 first.
+- **Going live:** nothing goes live and nothing is deployed without the user's explicit yes. The Guess people photos (`public/faces/`) are git-ignored and must reach Cloudflare R2 first.
 - **GitHub is the source of truth.** This folder is local and not backed up by OneDrive. At each finished milestone (checks passing), suggest committing and pushing the working branch so nothing important lives only on this laptop.
 - **Parallel sessions:** when two sessions write code at the same time, give each its own git worktree and branch, then merge. Two sessions must never edit this folder at the same time.
 - **Local-only data:** `public/faces/` (photos), `data/` (the Guess SQLite database and photo-check output) and `.env.local` are git-ignored and exist only on this machine. Photos are backed up by uploading them to R2 (`npm run faces:upload`); the database moves to hosted D1 or Turso at launch.

@@ -1,0 +1,668 @@
+"use client";
+
+import { AnimatePresence, motion } from "motion/react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useEffectEvent, useRef, useState } from "react";
+import { burst } from "@/components/motion/burst";
+import { CountUp } from "@/components/motion/count-up";
+import { GameHeader } from "@/components/games/game-header";
+import { Toast, useToast } from "@/components/games/toast";
+import { advanceStreak } from "@/lib/daily";
+import { SECONDS, pointsFor, scoreOf, tierAt, tierFor, type Answer } from "@/lib/guess/scoring";
+import { writeJSON } from "@/lib/storage";
+import { useDailyPuzzle } from "@/lib/use-daily-puzzle";
+import { useHydrated } from "@/lib/use-hydrated";
+import { MAX_GUESSES, choiceQuery, describe, parseChallenge, parseChoice, revealFrame, type Challenge, type Hidden, type Revealed } from "../logic";
+import { clueUrl } from "../media";
+import { SETUPS, type GuessSetup, type GuessSlug } from "../setups";
+import { LiveTier, TierBadge } from "./badges";
+import { Menu } from "./menu";
+import { Results } from "./results";
+import { liveStreak, load, storageKey, type Mode, type Result, type Saved } from "./saved";
+
+/*
+ * The play screen every Guess section shares. A round is a fixed list of
+ * clues handed out by the server (daily, free play or a challenge link's
+ * exact set), played one at a time against the clock; the section's setup
+ * supplies the words, filters and colours.
+ */
+
+const post = async <T,>(url: string, body: unknown): Promise<T> => {
+  const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error ?? "Something went wrong");
+  return data as T;
+};
+type ClueRequest = { id: string; action: "guess" | "hint" | "reveal" | "report"; guess?: string; seconds?: number; hint?: boolean; missed?: boolean };
+/** How a clue went, sent with guesses and misses so the server can learn each photo's difficulty. */
+type PlayInfo = { seconds: number; hint: boolean };
+type GuessResult = { correct: boolean; forgiven: boolean; clue?: Revealed };
+
+const plain = (name: string) => name.replace(/\s*\(.*\)$/, "");
+const placeholder = (c: Hidden): Revealed => ({ ...c, name: "…", tag: "", credit: { artist: "", license: "", licenseUrl: "", source: "" } });
+
+/* ---------- Entry ---------- */
+
+function Skeleton({ setup }: { setup: GuessSetup }) {
+  return (
+    <div className="mx-auto w-full max-w-5xl px-4 pt-6 sm:px-6">
+      <GameHeader title={setup.name} backHref="/guess" backLabel="Guess" />
+      <div className="mt-6 h-[420px] animate-pulse rounded-[32px] bg-paper-deep" />
+    </div>
+  );
+}
+
+export function GuessGame({ slug }: { slug: GuessSlug }) {
+  const setup = SETUPS[slug];
+  return (
+    <Suspense fallback={<Skeleton setup={setup} />}>
+      <Entry setup={setup} />
+    </Suspense>
+  );
+}
+
+function Entry({ setup }: { setup: GuessSetup }) {
+  const hydrated = useHydrated();
+  const puzzle = useDailyPuzzle();
+  const params = useSearchParams();
+  if (!hydrated || puzzle === null) return <Skeleton setup={setup} />;
+  // A new link (say from Football to Tennis, or a challenge) starts over at the menu.
+  return <Game key={params.toString()} setup={setup} puzzle={puzzle} params={params} />;
+}
+
+type Phase = "menu" | "loading" | "playing" | "reveal" | "done";
+
+function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; params: URLSearchParams }) {
+  const slug = setup.slug;
+  const { toast, show } = useToast();
+  const [saved, setSaved] = useState<Saved>(() => {
+    const s = load(slug);
+    // Filters in the link become the free-play choice.
+    if (setup.facets.some((f) => params.has(f.id)) || params.has("level")) s.prefs = choiceQuery(setup, parseChoice(setup, params));
+    return s;
+  });
+  const [challenge] = useState<(Challenge & { query: string }) | null>(() => {
+    const ch = parseChallenge(params);
+    return ch ? { ...ch, query: choiceQuery(setup, parseChoice(setup, params)) } : null;
+  });
+  const savedRef = useRef(saved);
+  const persist = (next: Saved) => {
+    savedRef.current = next;
+    setSaved(next);
+    writeJSON(storageKey(slug), next);
+  };
+  const update = (fn: (s: Saved) => Saved) => persist(fn(savedRef.current));
+
+  const [phase, setPhase] = useState<Phase>("menu");
+  const [mode, setMode] = useState<Mode>("daily");
+  /** The round's filters as a link query: the niche its plays count towards. */
+  const [roundQuery, setRoundQuery] = useState("");
+  const [clues, setClues] = useState<Hidden[]>([]);
+  const [answers, setAnswers] = useState<Answer[]>([]);
+  const [revealedClues, setRevealed] = useState<(Revealed | null)[]>([]);
+  const [index, setIndex] = useState(0);
+  const [guess, setGuess] = useState("");
+  const [guesses, setGuesses] = useState(0);
+  const [hint, setHint] = useState<{ label: string; initials: string } | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [shake, setShake] = useState(0);
+  const [startedAt, setStartedAt] = useState(0);
+  const [now, setNow] = useState(0);
+  const [confirmExit, setConfirmExit] = useState(false);
+  const [result, setResult] = useState<Result | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  /** Bumped whenever a clue ends, so a slow answer check for an old clue is ignored. */
+  const turn = useRef(0);
+
+  const clueApi = <T,>(body: ClueRequest, query = roundQuery) => post<T>("/api/guess/clue", { section: slug, query, ...body });
+
+  const clue = clues[index];
+  const elapsed = phase === "playing" ? (now - startedAt) / 1000 : 0;
+  const left = Math.max(0, SECONDS - elapsed);
+
+  /* ----- Starting and resuming ----- */
+
+  const beginClue = (i: number, m: Mode) => {
+    turn.current++;
+    setIndex(i);
+    setGuess("");
+    setGuesses(0);
+    setHint(null);
+    setChecking(false);
+    setConfirmExit(false);
+    const t = performance.now();
+    setStartedAt(t);
+    setNow(t);
+    setPhase("playing");
+    if (m === "daily") update((s) => (s.live ? { ...s, live: { ...s.live, started: i } } : s));
+    window.setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 60);
+  };
+
+  /** Fills in a clue's answer after it ends, for the reveal and the results page. `missed` records it as a miss. */
+  const fetchReveal = (i: number, id: string, m: Mode, query: string, missed?: PlayInfo) => {
+    clueApi<{ clue: Revealed }>({ id, action: "reveal", ...(missed ? { missed: true, ...missed } : {}) }, query)
+      .then(({ clue: r }) => {
+        setRevealed((prev) => Object.assign([...prev], { [i]: r }));
+        // If the round already ended, fill the name into the results too.
+        const patch = (res: Result) => (res.clues[i]?.id === r.id && res.clues[i].name === "…" ? { ...res, clues: Object.assign([...res.clues], { [i]: r }) } : res);
+        setResult((prev) => prev && patch(prev));
+        if (m === "daily") {
+          update((s) => ({
+            ...s,
+            live: s.live ? { ...s.live, revealed: Object.assign([...s.live.revealed], { [i]: r }) } : s.live,
+            daily: s.daily[puzzle] ? { ...s.daily, [puzzle]: patch(s.daily[puzzle]) } : s.daily,
+          }));
+        }
+      })
+      .catch(() => {});
+  };
+
+  const finish = (m: Mode, cs: Hidden[], ans: Answer[], rev: (Revealed | null)[], query: string) => {
+    const r: Result = {
+      mode: m,
+      query,
+      answers: ans,
+      // A name that hasn't come back yet is filled in when it does.
+      clues: cs.map((c, i) => rev[i] ?? placeholder(c)),
+      beat: m === "challenge" ? (challenge?.score ?? null) : undefined,
+    };
+    const score = scoreOf(ans);
+    const seen = (s: Saved) => [...s.seen, ...cs.map((c) => c.id)].slice(-150);
+    if (m === "daily") {
+      update((s) => ({ ...s, live: null, daily: { ...s.daily, [puzzle]: r }, streak: advanceStreak(s.streak, puzzle, true), seen: seen(s) }));
+    } else {
+      update((s) => ({ ...s, free: { rounds: s.free.rounds + 1, best: Math.max(s.free.best, score) }, seen: seen(s) }));
+    }
+    setResult(r);
+    setPhase("done");
+    window.scrollTo({ top: 0 });
+    if (ans.filter((a) => a.correct).length >= 8) burst({ x: window.innerWidth / 2, y: window.innerHeight / 3, count: 70 });
+  };
+
+  const startRound = (m: Mode, cs: Hidden[], query: string) => {
+    setMode(m);
+    setRoundQuery(query);
+    setClues(cs);
+    setAnswers([]);
+    setRevealed([]);
+    window.scrollTo({ top: 0 });
+    beginClue(0, m);
+  };
+
+  const startDaily = async () => {
+    const live = savedRef.current.live;
+    if (live && live.day === puzzle) {
+      setMode("daily");
+      setRoundQuery("");
+      // Resume. A clue that was on screen when they left counts as missed.
+      let ans = live.answers;
+      if (live.started === ans.length && ans.length < live.clues.length) {
+        ans = [...ans, { correct: false, seconds: SECONDS, hint: false, guesses: 0 }];
+        update((s) => ({ ...s, live: { ...live, answers: ans } }));
+        fetchReveal(ans.length - 1, live.clues[ans.length - 1].id, "daily", "", { seconds: SECONDS, hint: false });
+      }
+      setClues(live.clues);
+      setAnswers(ans);
+      setRevealed(live.revealed);
+      if (ans.length >= live.clues.length) return finish("daily", live.clues, ans, live.revealed, "");
+      window.scrollTo({ top: 0 });
+      return beginClue(ans.length, "daily");
+    }
+    setPhase("loading");
+    try {
+      const data = await post<{ clues: Hidden[] }>("/api/guess/round", { section: slug, mode: "daily", day: puzzle });
+      if (data.clues.length < 3) throw new Error("Not enough photos yet");
+      update((s) => ({ ...s, live: { day: puzzle, clues: data.clues, answers: [], revealed: [], started: -1 } }));
+      startRound("daily", data.clues, "");
+    } catch (e) {
+      show((e as Error).message, 2500);
+      setPhase("menu");
+    }
+  };
+
+  const startFree = async () => {
+    const query = savedRef.current.prefs;
+    setPhase("loading");
+    try {
+      const data = await post<{ clues: Hidden[] }>("/api/guess/round", { section: slug, mode: "free", query, seen: savedRef.current.seen });
+      if (data.clues.length < 3) throw new Error("Not enough photos for these filters");
+      startRound("free", data.clues, query);
+    } catch (e) {
+      show((e as Error).message, 2500);
+      setPhase("menu");
+    }
+  };
+
+  const startChallenge = async () => {
+    if (!challenge) return;
+    setPhase("loading");
+    try {
+      const query = `${challenge.query}${challenge.query ? "&" : ""}vs=${challenge.ids.join(".")}`;
+      const data = await post<{ clues: Hidden[] }>("/api/guess/round", { section: slug, mode: "challenge", query });
+      if (data.clues.length < 3) throw new Error("Those photos aren’t in play any more");
+      startRound("challenge", data.clues, challenge.query);
+    } catch (e) {
+      show((e as Error).message, 2500);
+      setPhase("menu");
+    }
+  };
+
+  /* ----- Playing a clue ----- */
+
+  const finishClue = (correct: boolean, opts: { typed?: string; forgiven?: boolean; used?: number; clue?: Revealed } = {}) => {
+    if (phase !== "playing" || !clue) return;
+    turn.current++;
+    const a: Answer = {
+      correct,
+      seconds: Math.min(SECONDS, elapsed),
+      hint: !!hint,
+      guesses: opts.used ?? guesses + (correct ? 1 : 0),
+      typed: opts.typed,
+      forgiven: opts.forgiven,
+    };
+    const nextAnswers = [...answers, a];
+    setAnswers(nextAnswers);
+    if (opts.clue) setRevealed((prev) => Object.assign([...prev], { [index]: opts.clue }));
+    else fetchReveal(index, clue.id, mode, roundQuery, { seconds: Math.min(SECONDS, elapsed), hint: !!hint });
+    if (mode === "daily") {
+      const got = opts.clue;
+      update((s) =>
+        s.live
+          ? { ...s, live: { ...s.live, answers: nextAnswers, revealed: got ? Object.assign([...s.live.revealed], { [index]: got }) : s.live.revealed } }
+          : s,
+      );
+    }
+    setPhase("reveal");
+    if (correct) {
+      const rect = inputRef.current?.getBoundingClientRect();
+      burst({ x: rect ? rect.left + rect.width / 2 : window.innerWidth / 2, y: rect ? rect.top : window.innerHeight / 2, count: 22 });
+    }
+  };
+
+  // Clock: ticks while a clue is on screen; time running out counts as a miss.
+  const tick = useEffectEvent(() => {
+    const t = performance.now();
+    setNow(t);
+    if ((t - startedAt) / 1000 >= SECONDS) finishClue(false);
+  });
+  useEffect(() => {
+    if (phase !== "playing") return;
+    const id = window.setInterval(tick, 100);
+    return () => window.clearInterval(id);
+  }, [phase, index]);
+
+  const submit = async () => {
+    const value = guess.trim();
+    if (phase !== "playing" || !clue || !value || checking) return;
+    const myTurn = turn.current;
+    setChecking(true);
+    try {
+      const r = await clueApi<GuessResult>({ id: clue.id, action: "guess", guess: value, seconds: Math.min(SECONDS, elapsed), hint: !!hint });
+      if (turn.current !== myTurn) return; // the clock ran out meanwhile
+      if (r.correct) return finishClue(true, { typed: value, forgiven: r.forgiven, clue: r.clue });
+      const g = guesses + 1;
+      setGuesses(g);
+      setShake((s) => s + 1);
+      setGuess("");
+      if (g >= MAX_GUESSES) finishClue(false, { used: g });
+      else show(`Not them · ${MAX_GUESSES - g} guess${MAX_GUESSES - g === 1 ? "" : "es"} left`, 1100);
+    } catch {
+      show("Couldn’t check that, try again", 1500);
+    } finally {
+      if (turn.current === myTurn) setChecking(false);
+      inputRef.current?.focus({ preventScroll: true });
+    }
+  };
+
+  const askHint = async () => {
+    if (!clue || hint) return;
+    setHint({ label: "…", initials: "" });
+    try {
+      setHint(await clueApi<{ label: string; initials: string }>({ id: clue.id, action: "hint" }));
+    } catch {
+      setHint(null);
+    }
+    inputRef.current?.focus({ preventScroll: true });
+  };
+
+  const next = () => {
+    if (phase !== "reveal") return;
+    if (index + 1 < clues.length) return beginClue(index + 1, mode);
+    finish(mode, clues, answers, revealedClues, roundQuery);
+  };
+
+  /** Leave mid-round. Daily: the clue on screen counts as missed and the rest wait for later. */
+  const exit = () => {
+    if (mode === "daily" && phase === "playing" && clue) {
+      const missed: Answer = { correct: false, seconds: Math.min(SECONDS, elapsed), hint: !!hint, guesses };
+      const ans = [...answers, missed];
+      update((s) => (s.live ? { ...s, live: { ...s.live, answers: ans } } : s));
+      fetchReveal(index, clue.id, "daily", "", { seconds: Math.min(SECONDS, elapsed), hint: !!hint });
+    }
+    turn.current++;
+    setPhase("menu");
+    setConfirmExit(false);
+  };
+
+  // Auto-advance after a reveal; Enter skips the wait.
+  const auto = useEffectEvent(() => next());
+  useEffect(() => {
+    if (phase !== "reveal") return;
+    const t = window.setTimeout(auto, 3800);
+    return () => window.clearTimeout(t);
+  }, [phase, index]);
+  const onKey = useEffectEvent((e: KeyboardEvent) => {
+    if (phase === "reveal" && e.key === "Enter" && !e.repeat) {
+      e.preventDefault();
+      next();
+    }
+  });
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => onKey(e);
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  }, []);
+
+  // Preload the next photo so it appears instantly.
+  useEffect(() => {
+    const n = clues[index + 1];
+    if (n) new Image().src = clueUrl(n.image);
+  }, [clues, index]);
+
+  /* ----- Screens ----- */
+
+  if (phase === "done" && result) {
+    return (
+      <Results
+        setup={setup}
+        puzzle={puzzle}
+        result={result}
+        streak={liveStreak(saved.streak, puzzle)}
+        onMenu={() => {
+          setResult(null);
+          setPhase("menu");
+        }}
+        onAgain={result.mode === "free" ? startFree : undefined}
+      />
+    );
+  }
+
+  if (phase === "menu" || phase === "loading") {
+    return (
+      <Menu
+        setup={setup}
+        puzzle={puzzle}
+        saved={saved}
+        loading={phase === "loading"}
+        challenge={challenge}
+        onChallenge={startChallenge}
+        onDaily={() => {
+          const done = saved.daily[puzzle];
+          if (done) {
+            setResult(done);
+            setPhase("done");
+          } else startDaily();
+        }}
+        onFree={startFree}
+        setPrefs={(prefs) => update((s) => ({ ...s, prefs }))}
+        toast={toast}
+      />
+    );
+  }
+
+  if (!clue) return null;
+
+  const reveal = phase === "reveal";
+  const lastAnswer = answers[index];
+  const shown = revealedClues[index];
+  const score = scoreOf(answers);
+  const { blur, zoom, visible } = reveal ? { blur: 0, zoom: 1, visible: true } : revealFrame(setup.clue.reveal, elapsed, SECONDS);
+  const noun = setup.clue.noun;
+  const badge =
+    mode === "daily"
+      ? `Daily #${puzzle}`
+      : `${mode === "challenge" ? "Challenge" : "Free play"} · ${describe(setup, parseChoice(setup, new URLSearchParams(roundQuery)))}`;
+
+  return (
+    <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 pt-4 pb-8 sm:px-6">
+      <div className="flex flex-wrap items-center gap-3">
+        <h1 className="wide text-xl leading-none font-black uppercase sm:text-2xl">{setup.name}</h1>
+        <span className={`brut-sm rounded-full px-3 py-1 font-mono text-[11px] font-bold ${setup.bg}`}>{badge}</span>
+        <span className="relative ml-auto font-display text-xl">
+          <CountUp value={score} duration={0.5} />
+          <AnimatePresence>
+            {reveal && lastAnswer?.correct && (
+              <motion.span
+                key={index}
+                className="absolute top-0 right-full mr-2 rounded-full border-2 border-ink px-2 font-display text-sm whitespace-nowrap"
+                style={{ background: tierFor(lastAnswer).color, color: tierFor(lastAnswer).ink }}
+                initial={{ x: 16, scale: 0.6, opacity: 0 }}
+                animate={{ x: 0, scale: 1, opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.5 }}
+              >
+                +{pointsFor(lastAnswer)}
+              </motion.span>
+            )}
+          </AnimatePresence>
+        </span>
+        {confirmExit ? (
+          <span className="flex flex-wrap items-center gap-2">
+            <span className="font-mono text-[11px] font-bold">
+              {mode === "daily" ? `This ${noun} counts as missed; the rest wait for you.` : "This round won’t be saved."}
+            </span>
+            <button type="button" onClick={exit} className="brut-sm press rounded-full bg-pop px-3 py-1 text-xs font-extrabold text-paper">
+              Leave
+            </button>
+            <button type="button" onClick={() => setConfirmExit(false)} className="brut-sm press rounded-full bg-paper px-3 py-1 text-xs font-extrabold">
+              Stay
+            </button>
+          </span>
+        ) : (
+          <button type="button" onClick={() => setConfirmExit(true)} className="brut-sm press rounded-full bg-paper px-3 py-1 text-xs font-extrabold">
+            ✕ Exit
+          </button>
+        )}
+      </div>
+
+      {/* Progress pips */}
+      <div className="flex gap-1.5" aria-label={`${noun} ${index + 1} of ${clues.length}`}>
+        {clues.map((c, i) => {
+          const a = answers[i];
+          const color = a ? tierFor(a).color : i === index ? "#f3ede2" : "transparent";
+          return (
+            <span
+              key={c.id}
+              title={a ? `${tierFor(a).label} +${pointsFor(a)}` : undefined}
+              className={`h-2.5 flex-1 rounded-full border-2 border-ink ${i === index && !a ? "animate-pulse" : ""}`}
+              style={{ background: color }}
+            />
+          );
+        })}
+      </div>
+
+      <div className="grid items-start gap-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+        {/* Photo */}
+        <div className="relative mx-auto w-full max-w-[min(100%,calc(100dvh-260px))]">
+          <motion.div
+            key={clue.id}
+            className="brut relative aspect-square overflow-hidden rounded-[28px] bg-ink"
+            initial={{ rotateY: 80, opacity: 0 }}
+            animate={{ rotateY: 0, opacity: 1, x: shake % 2 ? [0, -12, 10, -6, 0] : [0, 12, -10, 6, 0] }}
+            transition={{ rotateY: { type: "spring", stiffness: 160, damping: 18 }, x: { duration: 0.35 } }}
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={clueUrl(clue.image)}
+              alt={`Mystery ${noun}`}
+              draggable={false}
+              className="size-full object-cover object-top select-none"
+              style={{
+                filter: `blur(${blur}px)`,
+                transform: `scale(${zoom})`,
+                opacity: visible ? 1 : 0,
+                transformOrigin: "50% 28%",
+                transition: reveal ? "filter 0.4s, transform 0.5s" : "filter 0.12s linear, transform 0.12s linear",
+              }}
+            />
+            {!reveal && (
+              <svg viewBox="0 0 40 40" className="absolute top-3 right-3 size-16">
+                <circle cx="20" cy="20" r="17" fill="rgba(20,20,20,0.7)" />
+                <circle
+                  cx="20"
+                  cy="20"
+                  r="15"
+                  fill="none"
+                  stroke={left < 4 ? "#ff5a3c" : "#a78bfa"}
+                  strokeWidth="4"
+                  strokeLinecap="round"
+                  strokeDasharray={`${(left / SECONDS) * 94.2} 94.2`}
+                  transform="rotate(-90 20 20)"
+                />
+                <text x="20" y="21" textAnchor="middle" dominantBaseline="middle" fill="#f3ede2" fontSize="12" fontWeight="800" fontFamily="var(--font-bungee)">
+                  {Math.ceil(left)}
+                </text>
+              </svg>
+            )}
+            {hint && !reveal && (
+              <motion.span
+                initial={{ y: -20, opacity: 0 }}
+                animate={{ y: 0, opacity: 1 }}
+                className="absolute top-3 left-3 rounded-full border-2 border-ink bg-daily px-3 py-1 font-display text-xs"
+              >
+                {hint.label} · {hint.initials}
+              </motion.span>
+            )}
+            <AnimatePresence>
+              {reveal && shown && (
+                <motion.div
+                  className="absolute inset-x-0 bottom-0 p-4 text-paper"
+                  style={{ background: "linear-gradient(transparent, rgba(20,20,20,0.92))" }}
+                  initial={{ y: 40, opacity: 0 }}
+                  animate={{ y: 0, opacity: 1 }}
+                >
+                  <p className="font-display text-2xl leading-tight sm:text-3xl">{plain(shown.name)}</p>
+                  <p className="font-mono text-[11px] font-bold opacity-80">{shown.tag}</p>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </motion.div>
+          {reveal && shown && (
+            <p className="mt-2 font-mono text-[10px] text-ink-soft">
+              Photo:{" "}
+              <a href={shown.credit.source} target="_blank" rel="noreferrer" className="underline">
+                {shown.credit.artist}
+              </a>{" "}
+              ·{" "}
+              {shown.credit.licenseUrl ? (
+                <a href={shown.credit.licenseUrl} target="_blank" rel="noreferrer" className="underline">
+                  {shown.credit.license}
+                </a>
+              ) : (
+                shown.credit.license
+              )}{" "}
+              · via Wikimedia Commons · <ReportPhoto id={shown.id} onReport={(id) => clueApi({ id, action: "report" }).catch(() => {})} />
+            </p>
+          )}
+        </div>
+
+        {/* Answer panel */}
+        <div className="relative flex flex-col gap-3">
+          <Toast toast={toast} />
+          <p className="font-mono text-xs font-bold capitalize">
+            {noun} {index + 1} of {clues.length}
+          </p>
+          {!reveal ? (
+            <>
+              <h2 className="wide text-3xl leading-none font-black uppercase">{setup.clue.prompt}</h2>
+              <LiveTier tier={tierAt(elapsed)} hint={!!hint} />
+              <input
+                ref={inputRef}
+                value={guess}
+                onChange={(e) => setGuess(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    // Keep this Enter from also reaching the window listener and skipping the reveal.
+                    e.stopPropagation();
+                    submit();
+                  }
+                }}
+                placeholder={setup.clue.placeholder}
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="off"
+                spellCheck={false}
+                maxLength={80}
+                aria-label="Your answer"
+                className="brut w-full rounded-2xl bg-paper px-4 py-3 text-lg font-bold outline-none focus:bg-white"
+              />
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={submit}
+                  disabled={checking}
+                  className="brut-sm press rounded-full bg-pop px-5 py-2 font-extrabold text-paper disabled:opacity-60"
+                >
+                  {checking ? "Checking…" : "Guess ↵"}
+                </button>
+                <button
+                  type="button"
+                  onClick={askHint}
+                  disabled={!!hint}
+                  className="brut-sm press rounded-full bg-daily px-4 py-2 text-sm font-extrabold disabled:opacity-50"
+                >
+                  💡 Hint (½ points)
+                </button>
+                <button type="button" onClick={() => finishClue(false)} className="brut-sm press rounded-full bg-paper px-4 py-2 text-sm font-extrabold">
+                  Skip
+                </button>
+              </div>
+              <p className="font-mono text-[11px] text-ink-soft">
+                {MAX_GUESSES - guesses} guess{MAX_GUESSES - guesses === 1 ? "" : "es"} left · {setup.clue.rule}
+              </p>
+            </>
+          ) : (
+            <motion.div initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="flex flex-col gap-3">
+              {lastAnswer && <TierBadge answer={lastAnswer} big />}
+              <p className="text-lg font-bold">
+                {lastAnswer?.correct
+                  ? `Got it in ${lastAnswer.seconds.toFixed(1)}s${lastAnswer.hint ? " with a hint (half points)" : ""}.`
+                  : shown
+                    ? `That was ${plain(shown.name)}.`
+                    : "…"}
+              </p>
+              {lastAnswer?.forgiven && shown && (
+                <p className="w-fit rounded-xl border-2 border-dashed border-ink bg-paper px-3 py-1.5 font-mono text-xs font-bold">
+                  “{lastAnswer.typed}” → {plain(shown.name)} · typo forgiven
+                </p>
+              )}
+              <button type="button" onClick={next} className="brut press w-fit rounded-full bg-ink px-6 py-3 font-extrabold text-paper">
+                {index + 1 < clues.length ? `Next ${noun} ↵` : "See my score ↵"}
+              </button>
+            </motion.div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** "Wrong person or bad photo?" Enough reports take a photo out of play until it's checked. */
+function ReportPhoto({ id, onReport }: { id: string; onReport: (id: string) => void }) {
+  const [sent, setSent] = useState<string | null>(null);
+  if (sent === id) return <span>Thanks, reported</span>;
+  return (
+    <button
+      type="button"
+      className="underline"
+      onClick={() => {
+        setSent(id);
+        onReport(id);
+      }}
+      title="Wrong answer, someone else in the frame, or a bad photo? Let us know."
+    >
+      ⚑ Report photo
+    </button>
+  );
+}

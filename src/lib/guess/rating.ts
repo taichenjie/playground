@@ -6,9 +6,11 @@
  * harder. It starts from a guess based on fame, then learns from real plays:
  * each answer nudges it towards how hard players actually found it.
  *
- * Because difficulty filters are relative to the chosen pool (see
- * difficulty.ts), the same rating serves every niche: inside "Blue Lock
- * characters" Easy is simply the lowest-rated third of that pool.
+ * Difficulty filters are relative to the chosen pool (see byLevel in
+ * filters.ts): inside "Blue Lock characters" Easy is the lowest-rated third
+ * of that pool. Each niche also learns its own rating once it has enough
+ * plays (see contextualRating), so the order inside a niche reflects how
+ * that niche's players find each clue.
  */
 
 /** The imaginary average player every clue is measured against. */
@@ -66,4 +68,20 @@ function lowerBound(xs: number[], v: number) {
     else hi = mid;
   }
   return lo;
+}
+
+/** Niche plays before a niche rating counts at all, and the number at which it counts fully. */
+export const NICHE_MIN_PLAYS = 5;
+export const NICHE_FULL_PLAYS = 20;
+
+/**
+ * A clue's difficulty for one niche (say, rounds filtered to Football). A
+ * Messi photo can be easy for everyone yet relatively hard among footballers,
+ * so once a niche has enough plays its own rating takes over, blending in
+ * from NICHE_MIN_PLAYS to NICHE_FULL_PLAYS. Before that, the overall rating.
+ */
+export function contextualRating(overall: number, niche?: { rating: number; plays: number } | null) {
+  if (!niche || niche.plays < NICHE_MIN_PLAYS) return overall;
+  const w = Math.min(1, niche.plays / NICHE_FULL_PLAYS);
+  return w * niche.rating + (1 - w) * overall;
 }

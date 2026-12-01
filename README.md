@@ -32,10 +32,10 @@ npm run dev      # start the dev server at http://localhost:3000
 | `npm run test`      | Unit tests (Node's built-in test runner)             |
 | `npm run words`     | Regenerates the Word Guess dictionary from `answers.ts` + `word-list` |
 | `npm run check`     | Lint, type-check, test and build in one go           |
-| `npm run faces`     | Builds the Who's That? photo set (see below)         |
-| `npm run faces:upload` | Copies new Who's That? photos to Cloudflare R2    |
+| `npm run faces`     | Builds the people photo set for Guess the Celebrity and Guess the Athlete (see below) |
+| `npm run faces:upload` | Copies new people photos to Cloudflare R2         |
 
-## Who's That? photos
+## People photos (Guess the Celebrity, Guess the Athlete)
 
 Faces come from Wikidata (each person's own portrait image) and Wikimedia
 Commons, keeping only photos whose licence allows reuse with credit. Every
@@ -47,7 +47,7 @@ the game.
 2. `npm run faces` looks them up, saves compressed WebP photos to
    `public/faces/` (not committed) and updates `faces.json`. Re-running only
    fetches new people.
-3. Open http://localhost:3000/whos-that/review while `npm run dev` runs and
+3. Open http://localhost:3000/guess/review while `npm run dev` runs and
    approve or reject each face. Only approved faces are played.
 4. `npm run faces:upload` copies new photos to Cloudflare R2.
 
@@ -92,6 +92,8 @@ Find the hidden five-letter word in six guesses. One shared puzzle per day (puzz
 
 | Section | Game | Route | Type |
 | --- | --- | --- | --- |
+| Guess | Guess the Celebrity: name the face as the photo sharpens | `/guess/celebrity` | Daily Ten + free play |
+| Guess | Guess the Athlete | `/guess/athlete` | Daily Ten + free play |
 | Daily Games | Word Guess | `/daily-games/word-guess` | Daily |
 | Daily Games | Sense Check — five perception tests | `/daily-games/sense-check` | Daily |
 | Music & TV | Guess the Song — progressive text clues | `/music-tv/guess-the-song` | Daily |
@@ -216,9 +218,15 @@ Code lives in `src/lib/guess/`:
 - `filters.ts`: facet filters (values OR'd within a facet, facets AND'd) and difficulty that is relative to the filtered pool.
 - `rating.ts`: per-photo difficulty ratings. They start from fame, then learn from every correct answer and miss.
 - `quality.ts`: automatic photo checks.
-- `db.ts`: the library database.
+- `db.ts`: the library database, including per-niche ratings.
 
-**Database.** The library is stored in SQLite at `data/guess.db`, which is git-ignored. Change the location with `GUESS_DB_PATH`. It uses Node's built-in `node:sqlite` driver, so it needs Node 22.5 or later. Who's That? copies `faces.json` into it automatically whenever that file changes. At launch the same schema moves to hosted SQLite (Cloudflare D1 or Turso).
+**Sections.** A Guess section is a setup in `src/features/guess/setups.ts`: which part of the library it plays, its filters, how a round is spread out (caps such as "at most three singers"), how the photo is revealed, and its wording. Everything else is shared in `src/features/guess/`: the hub at `/guess`, one page per section at `/guess/<slug>` with its Daily Ten (own streak per section) and free play with combinable filters, the play screen, the results page and challenge links. `logic.ts` holds the pure rules (tested in `logic.test.ts`) and `server.ts` the server side behind `/api/guess/*`. Old Who's That? links redirect (see `next.config.ts`).
+
+**Challenge links.** A free-play or challenge result can be sent as a link that carries the filters, the exact clue ids (photo ids, which don't give the answers away) and the sender's score, e.g. `/guess/athlete?sport=Football&vs=id1.id2…&beat=1840`. Nothing is stored on a server.
+
+**Niche ratings.** Every play is logged with its niche: the section and its filters, e.g. `athlete?sport=Football`. Each clue keeps a rating per niche next to its overall one. A niche's rating starts counting after 5 plays in that niche and takes over fully at 20 (`contextualRating` in `rating.ts`), so Easy and Hard inside a niche follow how that niche's players actually do.
+
+**Database.** The library is stored in SQLite at `data/guess.db`, which is git-ignored. Change the location with `GUESS_DB_PATH`. It uses Node's built-in `node:sqlite` driver, so it needs Node 22.5 or later. The people library (`src/features/whos-that/`, which began as Who's That?) copies `faces.json` into it automatically whenever that file changes. At launch the same schema moves to hosted SQLite (Cloudflare D1 or Turso).
 
 **Photo checks.** Run `npm run photos:check` (add `--all` to re-measure everything). It measures size, exposure and sharpness, and for people the face: exactly one, detected clearly, big enough in the square the game shows, eyes and mouth not covered (dark glasses, masks, microphones). Photos that pass go into play with no manual review; only a rejection on the review page overrides them. Run it after `npm run faces` adds photos, because new photos don't play until they're checked. Face detection uses the Human library (dev-only, with its models bundled, so nothing is fetched). To check the checks by eye, `node scripts/lib/contact-sheet.ts failed` makes contact sheets in `data/sheets/`.
 

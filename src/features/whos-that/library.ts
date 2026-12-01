@@ -9,12 +9,14 @@
 
 import { famePercentiles, priorRating } from "../../lib/guess/rating.ts";
 import { getMeta, retireMissing, setMeta, upsertAnswer, upsertClue, type ClueRow, type Db } from "../../lib/guess/db.ts";
-import { hash, singleNames, words, type Category, type Face, type Region } from "./logic.ts";
+import { KOREA_WORLDWIDE_FAME, hash, singleNames, words, type Category, type Face, type Region } from "./logic.ts";
+import { LEGEND_BORN } from "../guess/setups.ts";
+import type { Facets } from "../../lib/guess/filters.ts";
 import { NICKNAMES } from "./nicknames.ts";
 
 export const SECTION = "people";
 /** Bump when the way faces.json maps into the database changes, to force a re-sync. */
-const SYNC_RULES = "3: allowed / rejected / unreviewed";
+const SYNC_RULES = "4: era and reach facets";
 
 /** A face as stored in faces.json. `status` is a person's decision; see scripts/build-faces.ts. */
 export type StoredFace = Face & { qid: string; status: "unreviewed" | "allowed" | "rejected" };
@@ -32,6 +34,25 @@ export function answersOf(f: StoredFace, library: StoredFace[]): string[] {
     return !(full.length >= 2 && w.length === 1 && full.includes(w[0]));
   });
   return [...new Set([...kept, ...singleNames(f, library), ...(NICKNAMES[f.name] ?? [])])];
+}
+
+/**
+ * A face's filter tags. Besides what faces.json says directly: `era`
+ * (legends or now, from the birth year) and `reach` ("global" for anyone
+ * shown in Worldwide play: everyone except Korean stars little known
+ * outside Korea, who appear when Korea is picked).
+ */
+export function facetsOf(f: Face): Facets {
+  return {
+    category: [f.category],
+    region: [f.region],
+    country: f.country ? [f.country] : [],
+    korean: [f.korean ? "yes" : "no"],
+    sport: f.sport ? [f.sport] : [],
+    born: f.born ? [String(f.born)] : [],
+    era: f.born ? [f.born <= LEGEND_BORN ? "legends" : "now"] : [],
+    reach: !f.korean || f.fame >= KOREA_WORLDWIDE_FAME ? ["global"] : [],
+  };
 }
 
 /** A clue's id is its photo's file name, so a replaced photo gets a fresh rating. */
@@ -55,14 +76,7 @@ export function syncFaces(db: Db, faces: StoredFace[], force = false): boolean {
         name: f.name,
         aliases: answersOf(f, pool),
         fame: f.fame,
-        facets: {
-          category: [f.category],
-          region: [f.region],
-          country: f.country ? [f.country] : [],
-          korean: [f.korean ? "yes" : "no"],
-          sport: f.sport ? [f.sport] : [],
-          born: f.born ? [String(f.born)] : [],
-        },
+        facets: facetsOf(f),
       });
       upsertClue(db, {
         id: clueIdFor(f.image),

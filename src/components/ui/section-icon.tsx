@@ -55,7 +55,7 @@ export function SectionIcon({ slug, className = "size-6" }: Props) {
           <path d="M12 3c-2.8 2.4-4.2 5.4-4.2 9s1.4 6.6 4.2 9" />
         </svg>
       );
-    case "whos-that":
+    case "guess":
       // A head with a question mark.
       return (
         <svg {...common}>

@@ -1,0 +1,207 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { GameHeader } from "@/components/games/game-header";
+import { Toast, type ToastState } from "@/components/games/toast";
+import { ROUND, SECONDS, scoreOf } from "@/lib/guess/scoring";
+import { LEVELS, choiceQuery, describe, optionsFor, parseChoice, type Challenge, type Choice } from "../logic";
+import type { GuessSetup } from "../setups";
+import { liveStreak, type Saved } from "./saved";
+
+type Counts = { pool: number; facets: Record<string, Record<string, number>> };
+
+/** The section's start screen: a challenge (if the link carried one), the Daily Ten, and free play with its filter menu. */
+export function Menu({
+  setup,
+  puzzle,
+  saved,
+  loading,
+  challenge,
+  onChallenge,
+  onDaily,
+  onFree,
+  setPrefs,
+  toast,
+}: {
+  setup: GuessSetup;
+  puzzle: number;
+  saved: Saved;
+  loading: boolean;
+  challenge: (Challenge & { query: string }) | null;
+  onChallenge: () => void;
+  onDaily: () => void;
+  onFree: () => void;
+  setPrefs: (query: string) => void;
+  toast: ToastState;
+}) {
+  const choice = parseChoice(setup, new URLSearchParams(saved.prefs));
+  const query = choiceQuery(setup, choice);
+  const [counts, setCounts] = useState<{ query: string; data: Counts } | null>(null);
+  useEffect(() => {
+    let current = true;
+    fetch(`/api/guess/options?section=${setup.slug}${query ? `&${query}` : ""}`)
+      .then((r) => r.json())
+      .then((data: Counts) => {
+        if (current) setCounts({ query, data });
+      })
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, [setup.slug, query]);
+  const c = counts?.data;
+  const fresh = counts?.query === query;
+
+  const done = saved.daily[puzzle];
+  const resuming = saved.live?.day === puzzle ? saved.live : null;
+  const streak = liveStreak(saved.streak, puzzle);
+  const set = (next: Choice) => setPrefs(choiceQuery(setup, next));
+  const toggle = (facet: string, value: string) => {
+    const now = choice.facets[facet] ?? [];
+    const values = now.includes(value) ? now.filter((v) => v !== value) : [...now, value];
+    set({ ...choice, facets: { ...choice.facets, [facet]: values } });
+  };
+  const challengeChoice = challenge ? parseChoice(setup, new URLSearchParams(challenge.query)) : null;
+
+  return (
+    <div className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-4 pt-6 pb-10 sm:px-6">
+      <GameHeader title={setup.name} backHref="/guess" backLabel="Guess" />
+      <div className="relative">
+        <Toast toast={toast} />
+      </div>
+
+      {challenge && challengeChoice && (
+        <section className="brut rounded-[28px] bg-daily p-6 sm:p-8">
+          <p className="font-mono text-xs font-bold">
+            Challenge · {challenge.ids.length} {setup.clue.noun}s · {describe(setup, challengeChoice)}
+          </p>
+          <h2 className="wide mt-2 text-3xl font-black uppercase sm:text-4xl">
+            {challenge.score !== null ? `Beat ${challenge.score} points` : "You’ve been challenged"}
+          </h2>
+          <p className="mt-2 max-w-2xl text-sm leading-relaxed font-medium">
+            A friend played this exact set and sent it to you. Same {setup.clue.noun}s, same order. Doesn’t count for your streak.
+          </p>
+          <button
+            type="button"
+            disabled={loading}
+            onClick={onChallenge}
+            className="brut press mt-5 rounded-full bg-pop px-8 py-3 text-lg font-extrabold text-paper disabled:opacity-60"
+          >
+            {loading ? "Loading…" : "Take the challenge →"}
+          </button>
+        </section>
+      )}
+
+      {/* Daily */}
+      <section className={`brut rounded-[28px] p-6 sm:p-8 ${setup.bg}`}>
+        <p className="font-mono text-xs font-bold">
+          Daily #{puzzle} · {ROUND} {setup.clue.noun}s · {SECONDS}s each · same set for everyone
+        </p>
+        <h2 className="wide mt-2 text-3xl font-black uppercase sm:text-4xl">The Daily Ten</h2>
+        <p className="mt-2 max-w-2xl text-sm leading-relaxed font-medium">
+          {setup.blurb} The faster you answer, the more it’s worth. Only the daily counts for your {setup.short.toLowerCase()} streak.
+        </p>
+        <div className="mt-5 flex flex-wrap items-center gap-4">
+          <button
+            type="button"
+            data-burst
+            disabled={loading}
+            onClick={onDaily}
+            className="brut press rounded-full bg-pop px-8 py-3 text-lg font-extrabold text-paper disabled:opacity-60"
+          >
+            {loading
+              ? "Loading…"
+              : done
+                ? `✓ ${scoreOf(done.answers)} pts · see results`
+                : resuming
+                  ? `Resume · ${setup.clue.noun} ${Math.min(resuming.clues.length, resuming.answers.length + (resuming.started === resuming.answers.length ? 2 : 1))} of ${resuming.clues.length} →`
+                  : "Play today’s ten →"}
+          </button>
+          {streak > 0 && <span className="font-mono text-sm font-bold">🔥 {streak}-day streak</span>}
+        </div>
+      </section>
+
+      {/* Free play */}
+      <section className="brut rounded-[28px] bg-paper p-6 sm:p-8">
+        <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+          <h2 className="wide text-2xl font-black uppercase sm:text-3xl">Free play</h2>
+          <p className="font-mono text-xs font-bold">
+            Mix any filters · a fresh ten every time
+            {saved.free.rounds > 0 && ` · ${saved.free.rounds} played · best ${saved.free.best}`}
+          </p>
+        </div>
+
+        {setup.facets.map((f) => {
+          const picked = choice.facets[f.id] ?? [];
+          const n = c?.facets[f.id];
+          return (
+            <FilterRow key={f.id} label={f.label} hint={picked.length > 1 ? "any of these" : "pick one or more"}>
+              <Chip on={!picked.length} onClick={() => set({ ...choice, facets: { ...choice.facets, [f.id]: [] } })}>
+                {f.anyLabel}
+              </Chip>
+              {optionsFor(setup, f.id, n).map((o) => (
+                <Chip key={o.id} on={picked.includes(o.id)} n={n ? (n[o.id] ?? 0) : undefined} title={o.note} onClick={() => toggle(f.id, o.id)}>
+                  {o.label}
+                </Chip>
+              ))}
+            </FilterRow>
+          );
+        })}
+        <FilterRow label="Difficulty" hint="relative to your mix">
+          {LEVELS.map((l) => (
+            <Chip key={l.id} on={choice.level === l.id} title={l.note} onClick={() => set({ ...choice, level: l.id })}>
+              {l.label}
+            </Chip>
+          ))}
+        </FilterRow>
+
+        <div className="mt-6 flex flex-wrap items-center gap-4">
+          <button
+            type="button"
+            disabled={loading || !fresh || (c?.pool ?? 0) < ROUND}
+            onClick={onFree}
+            className="brut press rounded-full bg-ink px-7 py-3 font-extrabold text-paper disabled:opacity-50"
+          >
+            Play {describe(setup, choice)} →
+          </button>
+          <span className="font-mono text-xs font-bold">
+            {!fresh ? "Counting…" : (c?.pool ?? 0) < ROUND ? `Not enough ${setup.clue.noun}s for this mix yet` : `${c!.pool} ${setup.clue.noun}s in this mix`}
+          </span>
+        </div>
+        <p className="mt-3 font-mono text-[11px] text-ink-soft">
+          Choices in one row are alternatives (Football or Tennis); rows combine (Football and Europe). Numbers show how many each choice
+          would give.
+        </p>
+      </section>
+    </div>
+  );
+}
+
+function FilterRow({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+  return (
+    <div className="mt-4">
+      <p className="font-display text-sm">
+        {label}
+        {hint && <span className="ml-2 font-mono text-[10px] font-bold text-ink-soft">{hint}</span>}
+      </p>
+      <div className="mt-1.5 flex flex-wrap gap-2">{children}</div>
+    </div>
+  );
+}
+
+function Chip({ on, n, title, onClick, children }: { on: boolean; n?: number; title?: string; onClick: () => void; children: React.ReactNode }) {
+  const empty = n === 0 && !on;
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={empty}
+      aria-pressed={on}
+      title={empty ? "None with your other filters" : title}
+      className={`brut-sm press rounded-full px-3.5 py-1.5 text-sm font-extrabold disabled:cursor-not-allowed disabled:opacity-40 ${on ? "bg-ink text-paper" : "bg-paper"}`}
+    >
+      {children}
+      {n !== undefined && <span className="ml-1.5 font-mono text-[10px] opacity-70">{n}</span>}
+    </button>
+  );
+}

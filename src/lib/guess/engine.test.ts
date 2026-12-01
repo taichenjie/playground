@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { clearReports, clueReviews, countByFacet, getClue, namesIn, openDb, queryClues, recordPlay, reportClue, setQuality, upsertAnswer, upsertClue, type Db } from "./db.ts";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { clearReports, clueReviews, countByFacet, getClue, namesIn, nicheRatings, openDb, queryClues, recordPlay, reportClue, setQuality, upsertAnswer, upsertClue, type Db } from "./db.ts";
 import { byLevel, facetCounts, matchesFilter } from "./filters.ts";
-import { famePercentiles, playScore, priorRating, successChance, updateRating } from "./rating.ts";
+import { contextualRating, famePercentiles, NICHE_FULL_PLAYS, NICHE_MIN_PLAYS, playScore, priorRating, successChance, updateRating } from "./rating.ts";
 
 describe("ratings", () => {
   it("start the best-known answers easiest", () => {
@@ -120,6 +124,42 @@ describe("library database", () => {
     clearReports(db, "son-1");
     assert.equal(queryClues(db, "people").length, 1, "a person kept it: back in play");
     assert.equal(clueReviews(db, "people").get("son-1")!.reports, 0);
+  });
+});
+
+describe("niche ratings", () => {
+  it("use the overall rating until a niche has enough plays, then blend into the niche's own", () => {
+    assert.equal(contextualRating(1500), 1500);
+    assert.equal(contextualRating(1500, { rating: 1900, plays: NICHE_MIN_PLAYS - 1 }), 1500);
+    const some = contextualRating(1500, { rating: 1900, plays: NICHE_MIN_PLAYS });
+    assert.ok(some > 1500 && some < 1900);
+    assert.equal(contextualRating(1500, { rating: 1900, plays: NICHE_FULL_PLAYS }), 1900);
+  });
+
+  it("learn from that niche's plays only, starting from the overall rating", () => {
+    const db = seed();
+    setQuality(db, "son-1", {}, true);
+    for (let i = 0; i < 6; i++) recordPlay(db, "son-1", { correct: true, seconds: 1, hint: false }, 15, "athlete");
+    for (let i = 0; i < 6; i++) recordPlay(db, "son-1", { correct: false, seconds: 15, hint: false }, 15, "athlete?region=korea");
+    const everyone = nicheRatings(db, "athlete").get("son-1")!;
+    const korea = nicheRatings(db, "athlete?region=korea").get("son-1")!;
+    assert.equal(everyone.plays, 6);
+    assert.ok(everyone.rating < 1500, "easy for the section's players");
+    assert.ok(korea.rating > everyone.rating, "missed by players of the Korea mix");
+    assert.equal(getClue(db, "son-1")!.plays, 12, "every play also counts overall");
+    recordPlay(db, "son-1", { correct: true, seconds: 1, hint: false });
+    assert.equal(nicheRatings(db, "").size, 0, "no niche, no niche rating");
+  });
+
+  it("add the niche column to databases made before it existed", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "guess-")), "old.db");
+    const old = new DatabaseSync(path);
+    old.exec("CREATE TABLE plays (clue_id TEXT NOT NULL, at INTEGER NOT NULL, correct INTEGER NOT NULL, seconds REAL NOT NULL, hint INTEGER NOT NULL)");
+    old.close();
+    const db = openDb(path);
+    const cols = (db.prepare("PRAGMA table_info(plays)").all() as { name: string }[]).map((c) => c.name);
+    assert.ok(cols.includes("niche"));
+    db.close();
   });
 });
 

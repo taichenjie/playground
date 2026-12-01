@@ -4,7 +4,7 @@ import { motion } from "motion/react";
 import { useEffect, useState } from "react";
 import type { ReviewFace } from "@/app/api/faces-review/route";
 import { CATEGORY_LABEL, type Category } from "../logic.ts";
-import { faceUrl } from "../media.ts";
+import { clueUrl as faceUrl } from "../../guess/media.ts";
 
 type Tab = "attention" | "playing" | "out" | "allowed" | "rejected" | "all";
 
