@@ -267,4 +267,27 @@ export function reportClue(db: Db, clueId: string) {
   ).run(REPORT_LIMIT, clueId);
 }
 
+/** A person looked at a reported photo and kept it: the reports are cleared. */
+export function clearReports(db: Db, clueId: string) {
+  db.prepare(
+    `UPDATE clues SET reports = 0,
+       status = CASE WHEN status = 'reported'
+         THEN CASE json_extract(quality, '$.passed') WHEN 1 THEN 'auto_ok' WHEN 0 THEN 'auto_reject' ELSE 'pending' END
+         ELSE status END
+     WHERE id = ?`,
+  ).run(clueId);
+}
+
+export type ClueReview = { id: string; status: ClueStatus; quality: { passed?: boolean; failures?: string[] }; reports: number; plays: number; rating: number };
+
+/** Review details for every clue in a section, keyed by clue id. */
+export function clueReviews(db: Db, section: string): Map<string, ClueReview> {
+  const rows = db
+    .prepare(
+      `SELECT c.id, c.status, c.quality, c.reports, c.plays, c.rating FROM clues c JOIN answers a ON a.id = c.answer_id WHERE a.section = ?`,
+    )
+    .all(section) as (Omit<ClueReview, "quality"> & { quality: string })[];
+  return new Map(rows.map((r) => [r.id, { ...r, quality: JSON.parse(r.quality) }]));
+}
+
 export { priorRating };

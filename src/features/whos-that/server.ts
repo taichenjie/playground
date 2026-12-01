@@ -1,4 +1,5 @@
 import "server-only";
+import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { puzzleNumberFor } from "@/lib/daily";
 import { getClue, namesIn, openDb, queryClues, recordPlay, reportClue, type Db } from "@/lib/guess/db";
@@ -13,27 +14,43 @@ import { CATEGORY_LABEL, SECONDS, dailyRound, initials, judge, optionCounts, pic
  */
 
 const dev = process.env.NODE_ENV === "development";
+const db = () => libraryDb();
 const DB_PATH = process.env.GUESS_DB_PATH ?? join(process.cwd(), "data", "guess.db");
 
 // One connection per server process (kept across hot reloads while developing).
 const g = globalThis as { __guessDb?: Db };
 
-function db(): Db {
+const FACES_FILE = join(process.cwd(), "src", "features", "whos-that", "faces.json");
+let cache: { mtime: number; faces: StoredFace[] } | null = null;
+
+/**
+ * The face list. In production it's bundled with the build; while
+ * developing it's read from disk, so review decisions apply at once.
+ */
+export function storedFaces(): StoredFace[] {
+  if (!dev) return allFaces as unknown as StoredFace[];
+  const mtime = statSync(FACES_FILE).mtimeMs;
+  if (cache?.mtime !== mtime) cache = { mtime, faces: JSON.parse(readFileSync(FACES_FILE, "utf8")) };
+  return cache.faces;
+}
+
+/** The Guess database, synced with faces.json. Also used by the dev-only review endpoint. */
+export function libraryDb(): Db {
   g.__guessDb ??= openDb(DB_PATH);
   // Picks up new faces and review decisions whenever faces.json changes.
-  syncFaces(g.__guessDb, allFaces as unknown as StoredFace[]);
+  syncFaces(g.__guessDb, storedFaces());
   return g.__guessDb;
 }
 
 /**
- * Faces that can be played: approved by a person or passed the automatic
- * checks. While developing, before anything is approved, unchecked faces
- * fill in so the game can be tried.
+ * Faces that can be played: passed the automatic photo checks, or allowed
+ * by a person. While developing, before any photos are checked, unchecked
+ * faces fill in so the game can be tried.
  */
 function playable(): PlayFace[] {
   const faces = queryClues(db(), SECTION).map(toFace);
   if (faces.length >= 40 || !dev) return faces;
-  return (allFaces as unknown as StoredFace[]).filter((f) => f.status !== "rejected").map((f) => ({ ...f, answerId: f.id, rating: -f.fame }));
+  return storedFaces().filter((f) => f.status !== "rejected").map((f) => ({ ...f, answerId: f.id, rating: -f.fame }));
 }
 
 const hide = (f: PlayFace): Hidden => ({ id: f.id, image: f.image });

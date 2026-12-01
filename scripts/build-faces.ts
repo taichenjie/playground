@@ -48,8 +48,12 @@ export type Face = {
   sport: string | null;
   /** Number of language Wikipedias with an article: a rough measure of worldwide fame. */
   fame: number;
-  /** Set by the review page; only approved faces are played. */
-  status: "unreviewed" | "approved" | "rejected";
+  /**
+   * A person's decision from the review page. "unreviewed": the automatic
+   * photo checks decide. "allowed": play it even if a check fails.
+   * "rejected": never play it.
+   */
+  status: "unreviewed" | "allowed" | "rejected";
 };
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

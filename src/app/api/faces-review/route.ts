@@ -1,32 +1,76 @@
-import { readFile, writeFile } from "node:fs/promises";
-import path from "node:path";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { clearReports, clueReviews } from "@/lib/guess/db";
+import { SECTION, clueIdFor, syncFaces, type StoredFace } from "@/features/whos-that/library";
+import { libraryDb, storedFaces } from "@/features/whos-that/server";
 
 /*
- * Development-only endpoint behind the /whos-that/review page: reads the
- * face list and saves approve/reject decisions back into faces.json.
+ * Development-only endpoint behind the /whos-that/review page. Lists every
+ * face with its automatic photo-check result and player reports, and saves
+ * a person's decisions into faces.json:
+ *   allow  play it even though a check failed (also clears player reports)
+ *   reject never play it
+ *   reset  no decision: the automatic checks decide
  * Returns 404 in production builds.
  */
 
-const FILE = path.join(process.cwd(), "src/features/whos-that/faces.json");
+const FILE = join(process.cwd(), "src", "features", "whos-that", "faces.json");
 const dev = process.env.NODE_ENV === "development";
 
-type Status = "unreviewed" | "approved" | "rejected";
+export type ReviewFace = Pick<StoredFace, "id" | "name" | "aliases" | "category" | "korean" | "image" | "credit" | "status"> & {
+  clueId: string;
+  /** Whether the game shows this photo right now. */
+  playing: boolean;
+  check: "passed" | "failed" | "unchecked";
+  failures: string[];
+  reports: number;
+  plays: number;
+};
 
 export async function GET() {
   if (!dev) return new Response("Not found", { status: 404 });
-  const text = await readFile(FILE, "utf8").catch(() => "[]");
-  return new Response(text, { headers: { "Content-Type": "application/json" } });
+  const db = libraryDb();
+  const reviews = clueReviews(db, SECTION);
+  const faces: ReviewFace[] = storedFaces().map((f) => {
+    const clueId = clueIdFor(f.image);
+    const r = reviews.get(clueId);
+    const passed = r?.quality.passed;
+    return {
+      id: f.id,
+      name: f.name,
+      aliases: f.aliases,
+      category: f.category,
+      korean: f.korean,
+      image: f.image,
+      credit: f.credit,
+      status: f.status,
+      clueId,
+      playing: r?.status === "approved" || r?.status === "auto_ok",
+      check: passed === true ? "passed" : passed === false ? "failed" : "unchecked",
+      failures: r?.quality.failures ?? [],
+      reports: r?.reports ?? 0,
+      plays: r?.plays ?? 0,
+    };
+  });
+  return Response.json(faces, { headers: { "Cache-Control": "no-store" } });
 }
+
+type Action = "allow" | "reject" | "reset";
+const STATUS: Record<Action, StoredFace["status"]> = { allow: "allowed", reject: "rejected", reset: "unreviewed" };
 
 export async function POST(request: Request) {
   if (!dev) return new Response("Not found", { status: 404 });
-  const body = (await request.json()) as { updates?: { id: string; status: Status }[] };
-  const updates = new Map((body.updates ?? []).filter((u) => ["unreviewed", "approved", "rejected"].includes(u.status)).map((u) => [u.id, u.status]));
-  const faces = JSON.parse(await readFile(FILE, "utf8")) as { id: string; status: Status }[];
+  const body = (await request.json().catch(() => ({}))) as { updates?: { id: string; action: Action }[] };
+  const updates = new Map((body.updates ?? []).filter((u) => u.action in STATUS).map((u) => [u.id, u.action]));
+  const faces = storedFaces().map((f) => ({ ...f }));
+  const db = libraryDb();
   for (const f of faces) {
-    const s = updates.get(f.id);
-    if (s) f.status = s;
+    const action = updates.get(f.id);
+    if (!action) continue;
+    f.status = STATUS[action];
+    if (action === "allow") clearReports(db, clueIdFor(f.image));
   }
-  await writeFile(FILE, `${JSON.stringify(faces, null, 1)}\n`);
+  writeFileSync(FILE, `${JSON.stringify(faces, null, 1)}\n`);
+  syncFaces(db, faces);
   return Response.json({ ok: true, updated: updates.size });
 }

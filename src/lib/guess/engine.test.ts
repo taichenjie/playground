@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { countByFacet, getClue, namesIn, openDb, queryClues, recordPlay, reportClue, setQuality, upsertAnswer, upsertClue, type Db } from "./db.ts";
+import { clearReports, clueReviews, countByFacet, getClue, namesIn, openDb, queryClues, recordPlay, reportClue, setQuality, upsertAnswer, upsertClue, type Db } from "./db.ts";
 import { byLevel, facetCounts, matchesFilter } from "./filters.ts";
 import { famePercentiles, playScore, priorRating, successChance, updateRating } from "./rating.ts";
 
@@ -111,12 +111,15 @@ describe("library database", () => {
 
   it("learns ratings from plays and pulls reported photos", () => {
     const db = seed();
-    setQuality(db, "son-1", {}, true);
+    setQuality(db, "son-1", { passed: true }, true);
     for (let i = 0; i < 5; i++) recordPlay(db, "son-1", { correct: false, seconds: 15, hint: false });
     assert.ok(getClue(db, "son-1")!.rating > 1500);
     assert.equal(getClue(db, "son-1")!.plays, 5);
     for (let i = 0; i < 3; i++) reportClue(db, "son-1");
     assert.equal(queryClues(db, "people").length, 0);
+    clearReports(db, "son-1");
+    assert.equal(queryClues(db, "people").length, 1, "a person kept it: back in play");
+    assert.equal(clueReviews(db, "people").get("son-1")!.reports, 0);
   });
 });
 

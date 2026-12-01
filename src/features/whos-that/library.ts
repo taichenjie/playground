@@ -14,9 +14,10 @@ import { NICKNAMES } from "./nicknames.ts";
 
 export const SECTION = "people";
 /** Bump when the way faces.json maps into the database changes, to force a re-sync. */
-const SYNC_RULES = "2: bulk approvals don't override checks";
+const SYNC_RULES = "3: allowed / rejected / unreviewed";
 
-export type StoredFace = Face & { qid: string; status: "unreviewed" | "approved" | "rejected" };
+/** A face as stored in faces.json. `status` is a person's decision; see scripts/build-faces.ts. */
+export type StoredFace = Face & { qid: string; status: "unreviewed" | "allowed" | "rejected" };
 
 /**
  * Accepted answers for a face: Wikidata aliases, listed nicknames, and the
@@ -69,10 +70,9 @@ export function syncFaces(db: Db, faces: StoredFace[], force = false): boolean {
         media: f.image,
         credit: f.credit,
         prior: priorRating(pct[i]),
-        // Only rejections count as a person's decision. The approvals in faces.json
-        // were given in bulk without checking each photo, so the automatic
-        // photo checks decide what plays (see src/lib/guess/quality.ts).
-        reviewed: f.status === "rejected" ? "rejected" : null,
+        // A person's decision overrides the automatic photo checks (src/lib/guess/quality.ts);
+        // without one, the checks decide what plays.
+        reviewed: f.status === "allowed" ? "approved" : f.status === "rejected" ? "rejected" : null,
       });
     });
     retireMissing(db, SECTION, faces.map((f) => f.id));
