@@ -9,9 +9,10 @@
  */
 
 import type { FacetFilter, Facets, Level } from "../../lib/guess/filters.ts";
+import { CATEGORIES, REGIONS as ANIMAL_REGIONS, THEMES as ANIMAL_THEMES } from "../animal/roster.ts";
 import type { LadderSetup, LevelSetup, RevealKind, ZoomSetup } from "./logic.ts";
 
-export type GuessSlug = "celebrity" | "athlete" | "country";
+export type GuessSlug = "celebrity" | "athlete" | "country" | "animal";
 
 export type FacetOption = { id: string; label: string; note?: string };
 
@@ -83,6 +84,12 @@ export type GuessSetup = {
     ladder?: LadderSetup;
     /** For reveal "zoom": how far in it starts, how long it takes to pull back, and whether in steps. */
     zoom?: ZoomSetup;
+    /**
+     * A facet read from each photo's kind instead of its answer: Guess the
+     * Animal's "photo" (adult or baby), so "Baby animals" plays the young
+     * photos of the same animals.
+     */
+    kindFacet?: string;
     /**
      * Hints. Left out: a hint button (tag and initials, half points). For a
      * ladder: no button, and in `freeAtLastPhoto` levels the tag (the
@@ -255,6 +262,70 @@ export const SETUPS: Record<GuessSlug, GuessSetup> = {
       [0, "Where am I?"],
     ],
   },
+  animal: {
+    slug: "animal",
+    name: "Guess the Animal",
+    short: "Animal",
+    blurb: "Mammals, birds, sea life, reptiles, bugs, pets and farm animals. Each photo starts on a close-up and zooms out: name it before you see the whole animal.",
+    bg: "bg-faces",
+    library: "animals",
+    base: {},
+    unfiltered: [
+      // Breeds only when picked (a dog is "Beagle" there); grown animals unless "Baby animals" is picked.
+      { facet: "category", add: { pool: ["main"] } },
+      { facet: "photo", add: { photo: ["adult"] } },
+    ],
+    facets: [
+      { id: "category", label: "Kind of animal", anyLabel: "All animals", options: CATEGORIES.map((c) => ({ id: c.id, label: c.label, ...(c.note ? { note: c.note } : {}) })) },
+      { id: "region", label: "Where it lives", anyLabel: "Anywhere", options: ANIMAL_REGIONS },
+      {
+        id: "photo",
+        label: "Photos",
+        anyLabel: "Grown-ups",
+        // Left unpicked, grown animals only (see `unfiltered`).
+        options: [{ id: "baby", label: "Baby animals", note: "Cubs, chicks, calves and more" }],
+      },
+    ],
+    themes: ANIMAL_THEMES.map((t) => ({ ...t, facet: "category", values: CATEGORIES.filter((c) => c.theme === t.id).map((c) => c.id) })),
+    quickPicks: [
+      { label: "🍼 Baby animals", query: "photo=baby" },
+      { label: "🐼 Asian wildlife", query: "region=as" },
+      { label: "🦒 African safari", query: "category=hoofed,primates,safari,wild-cats,wild-dogs&region=af" },
+      { label: "🦘 Down Under", query: "region=au" },
+      { label: "🐋 Ocean giants", query: "category=sharks,whales" },
+      { label: "🕷️ Creepy-crawlies", query: "category=bees,beetles,creepy,spiders" },
+      { label: "🦅 Birds of prey", query: "category=raptors" },
+      { label: "🐕 Dog breeds", query: "category=dog-breeds" },
+      { label: "🐧 Polar animals", query: "region=po" },
+      { label: "🐄 On the farm", query: "category=farm" },
+      { label: "🐍 Snakes", query: "category=snakes" },
+      { label: "🐈 Cat breeds", query: "category=cat-breeds" },
+    ],
+    allLabel: "All animals",
+    caps: [
+      { facet: "theme", max: 4 },
+      { facet: "category", max: 2 },
+    ],
+    clue: {
+      kind: "photo",
+      reveal: "zoom",
+      zoom: { from: 5, seconds: 6 },
+      kindFacet: "photo",
+      noun: "animal",
+      prompt: "Which animal?",
+      placeholder: "Type the animal…",
+      rule: "its everyday name; “elephant” or “penguin” is enough for most · small typos are forgiven",
+    },
+    tag: (f) => CATEGORIES.find((c) => c.id === f.category?.[0])?.label ?? "Animal",
+    ranks: [
+      [2200, "Wildlife ranger"],
+      [1700, "Nature documentary narrator"],
+      [1200, "Zookeeper"],
+      [700, "Weekend birdwatcher"],
+      [1, "Squinting through binoculars"],
+      [0, "Is that a dog?"],
+    ],
+  },
 };
 
 export const GUESS_SLUGS = Object.keys(SETUPS) as GuessSlug[];
@@ -270,5 +341,4 @@ export const UPCOMING: { name: string; blurb: string }[] = [
   { name: "Guess the Food", blurb: "Dishes and ingredients from around the world, rare ones included." },
   { name: "Guess the Object", blurb: "Everyday things, tools and oddities." },
   { name: "Guess the Brand", blurb: "Name the brand from its product." },
-  { name: "Guess the Anime", blurb: "Series and characters." },
 ];

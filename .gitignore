@@ -54,3 +54,5 @@ next-env.d.ts
 
 # Guess the Country photos: rebuilt by `npm run countries`, hosted on Cloudflare R2
 /public/countries/
+# Guess the Animal photos: rebuilt by `npm run animals`, hosted on Cloudflare R2
+/public/animals/

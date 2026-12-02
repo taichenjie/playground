@@ -19,7 +19,8 @@
     "faces": "node scripts/build-faces.ts",
     "faces:upload": "node scripts/upload-faces.ts",
     "photos:check": "node scripts/check-photos.ts",
-    "countries": "node scripts/build-countries.ts"
+    "countries": "node scripts/build-countries.ts",
+    "animals": "node scripts/build-animals.ts"
   },
   "dependencies": {
     "motion": "^14.14.0",

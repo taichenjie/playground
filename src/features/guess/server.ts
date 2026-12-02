@@ -7,6 +7,10 @@ import { getClue, namesIn, nicheRatings, openDb, queryClues, recordPlay, reportC
 import { initials, judge, type Named } from "@/lib/guess/judge";
 import { contextualRating } from "@/lib/guess/rating";
 import { SECONDS } from "@/lib/guess/scoring";
+import allAnimals from "@/features/animal/animals.json";
+import allAnimalPhotos from "@/features/animal/photos.json";
+import { syncAnimals } from "@/features/animal/library";
+import type { Animal, AnimalPhoto } from "@/features/animal/logic";
 import allCountryPhotos from "@/features/country/photos.json";
 import { syncCountries, type CountryPhoto } from "@/features/country/library";
 import allFaces from "@/features/whos-that/faces.json";
@@ -71,12 +75,24 @@ export function countryPhotos(): CountryPhoto[] {
   return countryCache.photos;
 }
 
-/** The Guess database, synced with faces.json and the country photos. Also used by the dev-only review endpoint. */
+const ANIMAL_FILE = join(process.cwd(), "src", "features", "animal", "photos.json");
+let animalCache: { mtime: number; photos: AnimalPhoto[] } | null = null;
+
+/** Guess the Animal's photo list: bundled in production, read from disk while developing. */
+export function animalPhotos(): AnimalPhoto[] {
+  if (!dev) return allAnimalPhotos as unknown as AnimalPhoto[];
+  const mtime = statSync(ANIMAL_FILE).mtimeMs;
+  if (animalCache?.mtime !== mtime) animalCache = { mtime, photos: JSON.parse(readFileSync(ANIMAL_FILE, "utf8")) };
+  return animalCache.photos;
+}
+
+/** The Guess database, synced with faces.json and the country and animal photos. Also used by the dev-only review endpoint. */
 export function libraryDb(): Db {
   g.__guessDb ??= openDb(DB_PATH);
   // Picks up new photos and review decisions whenever the lists change.
   syncFaces(g.__guessDb, storedFaces());
   syncCountries(g.__guessDb, countryPhotos());
+  syncAnimals(g.__guessDb, allAnimals as Animal[], animalPhotos());
   return g.__guessDb;
 }
 const db = () => libraryDb();
@@ -92,12 +108,15 @@ type LadderItem = Item & { photos: { id: string; answerId: string; kind: string;
  */
 function playable(setup: GuessSetup, niche: string): PlayItem[] {
   const rows = queryClues(db(), setup.library, setup.base);
-  if (rows.length >= 40 || !dev) {
+  // Before any people photos are checked, faces stand in while developing (only for the people sections).
+  if (setup.library !== "people" || rows.length >= 40 || !dev) {
     const local = nicheRatings(db(), niche);
+    const kindFacet = setup.clue.kindFacet;
     return rows.map((r) => ({
       id: r.clueId,
       answerId: r.answerId,
-      facets: r.facets,
+      // A facet read from the photo itself (Guess the Animal's adult or baby photos).
+      facets: kindFacet ? { ...r.facets, [kindFacet]: [r.kind] } : r.facets,
       image: r.media,
       rating: contextualRating(r.rating, local.get(r.clueId)),
       ...(r.focus ? { focus: r.focus } : {}),
@@ -210,7 +229,7 @@ function clue(setup: GuessSetup, clueId: string): ClueRow | null {
   const row = getClue(db(), clueId);
   if (row) return Object.entries(setup.base).every(([k, v]) => v.some((value) => row.facets[k]?.includes(value))) ? row : null;
   // Developing without checked photos: unchecked faces stand in (see playable).
-  if (!dev) return null;
+  if (!dev || setup.library !== "people") return null;
   const f = storedFaces().find((x) => clueIdFor(x.image) === clueId);
   return f ? { clueId, answerId: f.id, name: f.name, aliases: f.aliases, fame: f.fame, rating: 1500, plays: 0, kind: "photo", media: f.image, credit: f.credit, facets: facetsOf(f) } : null;
 }
