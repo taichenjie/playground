@@ -3,6 +3,8 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   /* config options here */
   cacheComponents: true,
+  // Live rooms are tested with phones on the same Wi-Fi, which reach the dev server by the laptop's local address.
+  allowedDevOrigins: ["192.168.*.*", "10.*.*.*", "172.*.*.*", "*.local"],
   partialPrefetching: true,
   // Who's That? became the Guess sections (Celebrity and Athlete). Old links keep working.
   async redirects() {
