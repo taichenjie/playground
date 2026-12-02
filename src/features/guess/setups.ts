@@ -10,8 +10,9 @@
 
 import type { FacetFilter, Facets, Level } from "../../lib/guess/filters.ts";
 import type { LadderSetup, LevelSetup, RevealKind } from "./logic.ts";
+import { CUISINES, FOOD_CATEGORIES, PICKER_THEMES, foodTag } from "../food/categories.ts";
 
-export type GuessSlug = "celebrity" | "athlete" | "country";
+export type GuessSlug = "celebrity" | "athlete" | "country" | "food";
 
 export type FacetOption = { id: string; label: string; note?: string };
 
@@ -253,6 +254,66 @@ export const SETUPS: Record<GuessSlug, GuessSetup> = {
       [0, "Where am I?"],
     ],
   },
+  food: {
+    slug: "food",
+    name: "Guess the Food",
+    short: "Food",
+    blurb: "Dishes, snacks, sweets, drinks, fruit, spices and more, from everyday to rare. One clear photo: name it fast for more points.",
+    bg: "bg-casino",
+    library: "foods",
+    base: {},
+    facets: [
+      { id: "category", label: "Type", anyLabel: "All food", options: FOOD_CATEGORIES },
+      // A filter only: the game never says where a food comes from.
+      { id: "cuisine", label: "Cuisine", anyLabel: "Any cuisine", options: CUISINES },
+    ],
+    themes: PICKER_THEMES,
+    quickPicks: [
+      { label: "Noodles & dumplings", query: "category=dumplings,noodles" },
+      { label: "Japanese food", query: "cuisine=japanese" },
+      { label: "Sweet tooth", query: "category=cakes,candy,cookies,desserts,frozen,pastries,puddings" },
+      { label: "Tropical fruit", query: "category=tropical" },
+      { label: "Korean food", query: "cuisine=korean" },
+      { label: "Street food", query: "category=street" },
+      { label: "Southeast Asian food", query: "cuisine=southeast-asian" },
+      { label: "Spice rack", query: "category=spices" },
+      { label: "Cheese board", query: "category=charcuterie,cheese" },
+      { label: "Italian food", query: "cuisine=italian" },
+      { label: "Drinks & cocktails", query: "category=cocktails,coffee,drinks,soft,spirits,tea" },
+      { label: "Indian food", query: "cuisine=indian" },
+      { label: "Bakery", query: "category=breads,pastries" },
+      { label: "Thai food", query: "cuisine=thai" },
+      { label: "From the sea", query: "category=fish,shellfish" },
+      { label: "Chinese food", query: "cuisine=chinese" },
+    ],
+    allLabel: "Everything",
+    caps: [
+      { facet: "theme", max: 3 },
+      { facet: "category", max: 2 },
+    ],
+    levels: [
+      { id: "easy", label: "Easy", note: "Everyday food most people know", filter: { tier: ["everyday"] } },
+      { id: "normal", label: "Normal", note: "Everyday and well-known food", filter: { tier: ["everyday", "common"] } },
+      { id: "hard", label: "Food nerd", note: "Everything, rare dishes and ingredients too", filter: {} },
+    ],
+    clue: {
+      kind: "photo",
+      reveal: "instant",
+      noun: "food",
+      prompt: "What’s this?",
+      placeholder: "Type its name…",
+      rule: "its English name or its local name · singular or plural · small typos are forgiven",
+    },
+    tag: (f) => foodTag(f.category?.[0]),
+    ranks: [
+      [2200, "Head chef"],
+      [1700, "Food critic"],
+      [1200, "Home cook"],
+      [700, "Snacker"],
+      [1, "Still reading the menu"],
+      [0, "Just here for the bread"],
+    ],
+  },
 };
 
 export const GUESS_SLUGS = Object.keys(SETUPS) as GuessSlug[];
@@ -265,7 +326,6 @@ export const setupFor = (slug: string): GuessSetup | null => (slug in SETUPS ? S
 /** Sections on the way, shown on the hub. */
 export const UPCOMING: { name: string; blurb: string }[] = [
   { name: "Guess the YouTuber", blurb: "Creators, streamers and internet personalities." },
-  { name: "Guess the Food", blurb: "Dishes and ingredients from around the world, rare ones included." },
   { name: "Guess the Object", blurb: "Everyday things, tools and oddities." },
   { name: "Guess the Brand", blurb: "Name the brand from its product." },
   { name: "Guess the Anime", blurb: "Series and characters." },

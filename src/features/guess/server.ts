@@ -9,6 +9,9 @@ import { contextualRating } from "@/lib/guess/rating";
 import { SECONDS } from "@/lib/guess/scoring";
 import allCountryPhotos from "@/features/country/photos.json";
 import { syncCountries, type CountryPhoto } from "@/features/country/library";
+import foodImport from "@/features/food/foods.json";
+import allFoodPhotos from "@/features/food/photos.json";
+import { syncFoods, type FoodPhoto, type ImportedFood } from "@/features/food/library";
 import allFaces from "@/features/whos-that/faces.json";
 import { clueIdFor, facetsOf, syncFaces, type StoredFace } from "@/features/whos-that/library";
 import {
@@ -69,12 +72,24 @@ export function countryPhotos(): CountryPhoto[] {
   return countryCache.photos;
 }
 
-/** The Guess database, synced with faces.json and the country photos. Also used by the dev-only review endpoint. */
+const FOOD_FILE = join(process.cwd(), "src", "features", "food", "photos.json");
+let foodCache: { mtime: number; photos: FoodPhoto[] } | null = null;
+
+/** Guess the Food's photo list: bundled in production, read from disk while developing. */
+export function foodPhotos(): FoodPhoto[] {
+  if (!dev) return allFoodPhotos as unknown as FoodPhoto[];
+  const mtime = statSync(FOOD_FILE).mtimeMs;
+  if (foodCache?.mtime !== mtime) foodCache = { mtime, photos: JSON.parse(readFileSync(FOOD_FILE, "utf8")) };
+  return foodCache.photos;
+}
+
+/** The Guess database, synced with faces.json, the country photos and the foods. Also used by the dev-only review endpoint. */
 export function libraryDb(): Db {
   g.__guessDb ??= openDb(DB_PATH);
   // Picks up new photos and review decisions whenever the lists change.
   syncFaces(g.__guessDb, storedFaces());
   syncCountries(g.__guessDb, countryPhotos());
+  syncFoods(g.__guessDb, foodImport as unknown as ImportedFood[], foodPhotos());
   return g.__guessDb;
 }
 const db = () => libraryDb();
@@ -90,7 +105,7 @@ type LadderItem = Item & { photos: { id: string; answerId: string; kind: string;
  */
 function playable(setup: GuessSetup, niche: string): PlayItem[] {
   const rows = queryClues(db(), setup.library, setup.base);
-  if (rows.length >= 40 || !dev) {
+  if (rows.length >= 40 || !dev || setup.library !== "people") {
     const local = nicheRatings(db(), niche);
     return rows.map((r) => ({ id: r.clueId, answerId: r.answerId, facets: r.facets, image: r.media, rating: contextualRating(r.rating, local.get(r.clueId)) }));
   }
