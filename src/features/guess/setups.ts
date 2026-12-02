@@ -9,10 +9,11 @@
  */
 
 import type { FacetFilter, Facets, Level } from "../../lib/guess/filters.ts";
-import { CATEGORIES, REGIONS as ANIMAL_REGIONS, THEMES as ANIMAL_THEMES } from "../animal/roster.ts";
+import { CATEGORIES as ANIMAL_CATEGORIES, REGIONS as ANIMAL_REGIONS, THEMES as ANIMAL_THEMES } from "../animal/roster.ts";
+import { CATEGORIES, THEMES as OBJECT_THEMES, categoryLabel } from "../object/categories.ts";
 import type { LadderSetup, LevelSetup, RevealKind, ZoomSetup } from "./logic.ts";
 
-export type GuessSlug = "celebrity" | "athlete" | "country" | "animal";
+export type GuessSlug = "celebrity" | "athlete" | "youtuber" | "country" | "object" | "animal";
 
 export type FacetOption = { id: string; label: string; note?: string };
 
@@ -24,6 +25,13 @@ export type FacetSetup = {
   anyLabel: string;
   /** Fixed choices. Left out, the menu lists whatever values the library has, most common first. */
   options?: FacetOption[];
+  /**
+   * For facets with hundreds of values (teams, groups): the menu shows this
+   * many of the biggest, plus a search box for the rest.
+   */
+  top?: number;
+  /** Library values in name order ("1990s", "2000s"…) instead of most common first. */
+  byName?: boolean;
 };
 
 /**
@@ -49,10 +57,17 @@ export type GuessSetup = {
   /** What every round in this section is limited to, before the player's filters. */
   base: FacetFilter;
   /**
-   * Extra limits while a facet is left unfiltered. Worldwide play only shows
-   * Korean stars known well beyond Korea; picking Korea shows them all.
+   * Extra limits while the player hasn't picked any filter (the Daily Ten,
+   * and free play's "Everyone"): only people known well beyond their own
+   * country or niche. Picking any filter shows everyone who matches it.
    */
-  unfiltered?: { facet: string; add: FacetFilter }[];
+  unfiltered?: FacetFilter;
+  /**
+   * Limits while one facet is left unpicked, whatever else is picked. Guess
+   * the Animal plays grown animals unless "Baby animals" is picked, and dog
+   * and cat breeds only when their category is.
+   */
+  whileUnpicked?: { facet: string; add: FacetFilter }[];
   /** Filters offered in free play, in menu order. */
   facets: FacetSetup[];
   /**
@@ -82,6 +97,8 @@ export type GuessSetup = {
     reveal: RevealKind;
     /** For reveal "ladder": the photo steps and their timing. */
     ladder?: LadderSetup;
+    /** Names of the step tiers when "First photo"… doesn't fit, e.g. a stepped zoom's "Closest view". */
+    stepLabels?: string[];
     /** For reveal "zoom": how far in it starts, how long it takes to pull back, and whether in steps. */
     zoom?: ZoomSetup;
     /**
@@ -114,7 +131,7 @@ export const REGIONS: FacetOption[] = [
   { id: "europe", label: "Europe" },
   { id: "latam", label: "Latin America", note: "Including Mexico and the Caribbean" },
   { id: "asia", label: "Asia", note: "Outside Korea" },
-  { id: "korea", label: "Korea", note: "Every Korean star, not only the global names" },
+  { id: "korea", label: "Korea" },
   { id: "africa", label: "Africa" },
 ];
 
@@ -129,7 +146,6 @@ export const ROLES: FacetOption[] = [
   { id: "singers", label: "Singers" },
   { id: "actors", label: "Actors" },
   { id: "comedians", label: "Comedians & TV" },
-  { id: "creators", label: "YouTubers & creators" },
   { id: "public", label: "Public figures", note: "Leaders, founders and household names" },
 ];
 
@@ -144,7 +160,16 @@ const ROLE_ONE: Record<string, string> = {
 
 const region: FacetSetup = { id: "region", label: "Region", anyLabel: "Worldwide", options: REGIONS };
 const era: FacetSetup = { id: "era", label: "Era", anyLabel: "Any era", options: ERAS };
-const worldwide = { facet: "region", add: { reach: ["global"] } };
+const worldwide: FacetFilter = { reach: ["global"] };
+const gender: FacetSetup = {
+  id: "gender",
+  label: "Gender",
+  anyLabel: "Everyone",
+  options: [
+    { id: "women", label: "Women" },
+    { id: "men", label: "Men" },
+  ],
+};
 const korean = (f: Facets) => (f.region?.includes("korea") ? " · Korean" : "");
 
 const PHOTO = {
@@ -172,15 +197,23 @@ export const SETUPS: Record<GuessSlug, GuessSetup> = {
     slug: "celebrity",
     name: "Guess the Celebrity",
     short: "Celebrity",
-    blurb: "Singers, actors, TV faces, creators and public figures. The photo sharpens as the clock runs down.",
+    blurb: "Singers, K-pop idols, actors, TV faces and public figures. The photo sharpens as the clock runs down.",
     bg: "bg-music",
     library: "people",
     base: { category: ROLES.map((r) => r.id) },
-    unfiltered: [worldwide],
-    facets: [{ id: "category", label: "Role", anyLabel: "All roles", options: ROLES }, region, era],
+    unfiltered: worldwide,
+    facets: [
+      { id: "category", label: "Role", anyLabel: "All roles", options: ROLES },
+      region,
+      { id: "group", label: "Group", anyLabel: "Any group", top: 12 },
+      { id: "genre", label: "Genre", anyLabel: "Any genre" },
+      gender,
+      era,
+    ],
     caps: [
       { facet: "category", max: 3 },
       { facet: "region", max: 4 },
+      { facet: "group", max: 2 },
     ],
     clue: PHOTO,
     tag: (f) => `${ROLE_ONE[f.category?.[0] ?? ""] ?? "Celebrity"}${korean(f)}`,
@@ -197,15 +230,24 @@ export const SETUPS: Record<GuessSlug, GuessSetup> = {
     slug: "athlete",
     name: "Guess the Athlete",
     short: "Athlete",
-    blurb: "Footballers, NBA stars, tennis greats, drivers and more. Pick your sports or play them all.",
+    blurb: "Footballers, NBA stars, tennis greats, drivers and more. Pick a sport, a league, even a single club.",
     bg: "bg-sports",
     library: "people",
     base: { category: ["athletes"] },
-    unfiltered: [worldwide],
-    facets: [{ id: "sport", label: "Sport", anyLabel: "All sports" }, region, era],
+    unfiltered: worldwide,
+    facets: [
+      { id: "sport", label: "Sport", anyLabel: "All sports" },
+      { id: "league", label: "League", anyLabel: "Any league", top: 12 },
+      { id: "team", label: "Team", anyLabel: "Any team", top: 12 },
+      { id: "position", label: "Position", anyLabel: "Any position", top: 12 },
+      region,
+      gender,
+      { id: "decade", label: "Played in", anyLabel: "Any decade", byName: true },
+    ],
     caps: [
       { facet: "sport", max: 4 },
       { facet: "region", max: 4 },
+      { facet: "team", max: 2 },
     ],
     clue: { ...PHOTO, noun: "athlete" },
     tag: (f) => `${f.sport?.[0] ?? "Athlete"}${korean(f)}`,
@@ -215,6 +257,29 @@ export const SETUPS: Record<GuessSlug, GuessSetup> = {
       [1200, "Season-ticket holder"],
       [700, "Weekend fan"],
       [1, "Checking the programme"],
+      [0, "Who are these people?"],
+    ],
+  },
+  youtuber: {
+    slug: "youtuber",
+    name: "Guess the YouTuber",
+    short: "YouTuber",
+    blurb: "YouTubers, streamers and internet personalities. Name them before the thumbnail comes into focus.",
+    bg: "bg-faces",
+    library: "people",
+    base: { category: ["creators"] },
+    // A smaller library: the Daily Ten draws from creators known well beyond their own country.
+    unfiltered: { reach: ["wide"] },
+    facets: [region, gender, era],
+    caps: [{ facet: "region", max: 5 }],
+    clue: { ...PHOTO, noun: "creator" },
+    tag: (f) => `YouTuber / creator${korean(f)}`,
+    ranks: [
+      [2200, "Always first to the upload"],
+      [1700, "Notification squad"],
+      [1200, "Subscribed"],
+      [700, "Watched a video once"],
+      [1, "Still buffering"],
       [0, "Who are these people?"],
     ],
   },
@@ -262,6 +327,61 @@ export const SETUPS: Record<GuessSlug, GuessSetup> = {
       [0, "Where am I?"],
     ],
   },
+  object: {
+    slug: "object",
+    name: "Guess the Object",
+    short: "Object",
+    blurb: "Each photo starts right up close on a detail and pulls back in four steps. Name the thing on the closest view you can.",
+    bg: "bg-faces",
+    library: "objects",
+    base: {},
+    facets: [{ id: "category", label: "Category", anyLabel: "Everything", options: [...CATEGORIES] }],
+    themes: OBJECT_THEMES.map((t) => ({ ...t, facet: "category" })),
+    quickPicks: [
+      { label: "Kitchen drawer", query: "category=kitchen" },
+      { label: "Toolbox", query: "category=tools" },
+      { label: "Old-school tech", query: "category=vintage" },
+      { label: "Make some noise", query: "category=music" },
+      { label: "Lab day", query: "category=science" },
+      { label: "Down at the harbour", query: "category=fishing" },
+      { label: "Game night", query: "category=board-games,toys" },
+      { label: "At the doctor’s", query: "category=medical" },
+      { label: "Bar & barista", query: "category=bar" },
+      { label: "Into battle", query: "category=military" },
+      { label: "Around the world at home", query: "category=asian,religious" },
+      { label: "Camp out", query: "category=camping" },
+      { label: "On the farm", query: "category=farm" },
+      { label: "Gadget nerd", query: "category=tech,space" },
+      { label: "Crafty", query: "category=arts" },
+      { label: "Game day", query: "category=sports" },
+    ],
+    allLabel: "Everything",
+    caps: [{ facet: "category", max: 3 }],
+    levels: [
+      { id: "easy", label: "Easy", note: "Everyday things you’d find at home, work or school", filter: { tier: ["everyday"] } },
+      { id: "normal", label: "Normal", note: "Everyday things and odd ones", filter: {} },
+      { id: "hard", label: "Hard", note: "Odd things only: specialist tools, old gadgets, rare kit", filter: { tier: ["odd"] } },
+    ],
+    clue: {
+      kind: "photo",
+      reveal: "zoom",
+      zoom: { from: 4.5, seconds: 20, steps: 4 },
+      stepLabels: ["Closest view", "Second view", "Third view", "Whole photo"],
+      noun: "object",
+      prompt: "What’s this?",
+      placeholder: "Type the object…",
+      rule: "the thing’s name; other common names and UK/US words work · small typos are forgiven",
+    },
+    tag: (f) => categoryLabel(f.category?.[0]),
+    ranks: [
+      [2000, "Eagle eye"],
+      [1500, "Antique dealer"],
+      [1000, "Handy at home"],
+      [500, "Rummaging in the drawer"],
+      [1, "What even is that?"],
+      [0, "Seen nothing"],
+    ],
+  },
   animal: {
     slug: "animal",
     name: "Guess the Animal",
@@ -270,13 +390,13 @@ export const SETUPS: Record<GuessSlug, GuessSetup> = {
     bg: "bg-faces",
     library: "animals",
     base: {},
-    unfiltered: [
+    whileUnpicked: [
       // Breeds only when picked (a dog is "Beagle" there); grown animals unless "Baby animals" is picked.
       { facet: "category", add: { pool: ["main"] } },
       { facet: "photo", add: { photo: ["adult"] } },
     ],
     facets: [
-      { id: "category", label: "Kind of animal", anyLabel: "All animals", options: CATEGORIES.map((c) => ({ id: c.id, label: c.label, ...(c.note ? { note: c.note } : {}) })) },
+      { id: "category", label: "Kind of animal", anyLabel: "All animals", options: ANIMAL_CATEGORIES.map((c) => ({ id: c.id, label: c.label, ...(c.note ? { note: c.note } : {}) })) },
       { id: "region", label: "Where it lives", anyLabel: "Anywhere", options: ANIMAL_REGIONS },
       {
         id: "photo",
@@ -286,7 +406,7 @@ export const SETUPS: Record<GuessSlug, GuessSetup> = {
         options: [{ id: "baby", label: "Baby animals", note: "Cubs, chicks, calves and more" }],
       },
     ],
-    themes: ANIMAL_THEMES.map((t) => ({ ...t, facet: "category", values: CATEGORIES.filter((c) => c.theme === t.id).map((c) => c.id) })),
+    themes: ANIMAL_THEMES.map((t) => ({ ...t, facet: "category", values: ANIMAL_CATEGORIES.filter((c) => c.theme === t.id).map((c) => c.id) })),
     quickPicks: [
       { label: "🍼 Baby animals", query: "photo=baby" },
       { label: "🐼 Asian wildlife", query: "region=as" },
@@ -316,7 +436,7 @@ export const SETUPS: Record<GuessSlug, GuessSetup> = {
       placeholder: "Type the animal…",
       rule: "its everyday name; “elephant” or “penguin” is enough for most · small typos are forgiven",
     },
-    tag: (f) => CATEGORIES.find((c) => c.id === f.category?.[0])?.label ?? "Animal",
+    tag: (f) => ANIMAL_CATEGORIES.find((c) => c.id === f.category?.[0])?.label ?? "Animal",
     ranks: [
       [2200, "Wildlife ranger"],
       [1700, "Nature documentary narrator"],
@@ -337,8 +457,7 @@ export const setupFor = (slug: string): GuessSetup | null => (slug in SETUPS ? S
 
 /** Sections on the way, shown on the hub. */
 export const UPCOMING: { name: string; blurb: string }[] = [
-  { name: "Guess the YouTuber", blurb: "Creators, streamers and internet personalities." },
   { name: "Guess the Food", blurb: "Dishes and ingredients from around the world, rare ones included." },
-  { name: "Guess the Object", blurb: "Everyday things, tools and oddities." },
   { name: "Guess the Brand", blurb: "Name the brand from its product." },
+  { name: "Guess the Anime", blurb: "Series and characters." },
 ];

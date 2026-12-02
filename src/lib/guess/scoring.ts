@@ -71,12 +71,15 @@ export const STEP_TIERS: Tier[] = [
 export const tierAt = (seconds: number) => TIERS.find((t) => seconds <= t.within) ?? TIERS.at(-1)!;
 
 /** The tier for a ladder photo (1 to 4). */
-export const tierAtStep = (step: number) => STEP_TIERS[Math.min(STEP_TIERS.length, Math.max(1, Math.round(step))) - 1];
+export const tierAtStep = (step: number, labels?: string[]) => withLabels(labels)[Math.min(STEP_TIERS.length, Math.max(1, Math.round(step))) - 1];
+
+/** The step tiers under a section's own names ("Closest view"… for a zoom), or as they are. */
+const withLabels = (labels?: string[]) => (labels ? STEP_TIERS.map((t, i) => ({ ...t, label: labels[i] ?? t.label })) : STEP_TIERS);
 
 export const tierFor = (a: Answer) => (!a.correct ? MISSED : a.step ? tierAtStep(a.step) : tierAt(a.seconds));
 
 /** The tiers a section plays with: speed tiers, or photo tiers for a ladder. */
-export const tiersFor = (ladder: boolean) => (ladder ? STEP_TIERS : TIERS);
+export const tiersFor = (ladder: boolean, labels?: string[]) => (ladder ? withLabels(labels) : TIERS);
 
 /** The tier's points; a hint halves them. */
 export function pointsFor(a: Answer) {

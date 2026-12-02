@@ -44,14 +44,28 @@ export type Face = {
   sport: string | null;
   /** Number of language Wikipedias with an article on them. */
   fame: number;
+  /** More filter tags from Wikidata: team, league, position, decade, group, genre, gender (see tags.ts). */
+  tags?: Record<string, string[]>;
+  /** The import niches this person came from (scripts/people-niches.ts); absent for the hand-picked roster. */
+  niches?: string[];
 };
 
 /**
- * Worldwide play only includes Korean stars known well beyond Korea: those
- * with an article in at least this many language Wikipedias. Everyone else
- * appears when Korea is picked. (The "reach" facet, see library.ts.)
+ * Unfiltered play (the Daily Ten, and free play with no filters) only
+ * includes people known well beyond their own country or niche: those with
+ * an article in at least this many language Wikipedias. The hand-picked
+ * roster counts as known worldwide, except Korean stars, who are held to
+ * this bar too. Everyone appears once any filter is picked. (The "reach"
+ * facet, see library.ts.)
  */
-export const KOREA_WORLDWIDE_FAME = 50;
+export const WORLDWIDE_FAME = 50;
+
+/** Whether a face plays in unfiltered rounds (see WORLDWIDE_FAME). */
+export const knownWorldwide = (f: Pick<Face, "korean" | "fame" | "niches">) => (!f.korean && !f.niches?.length) || f.fame >= WORLDWIDE_FAME;
+
+/** A lower bar for small sections (YouTubers): known beyond their own country, if not worldwide. */
+export const WIDELY_KNOWN_FAME = 15;
+export const knownWidely = (f: Pick<Face, "korean" | "fame" | "niches">) => knownWorldwide(f) || f.fame >= WIDELY_KNOWN_FAME;
 
 /* ---------- One-name answers ---------- */
 
@@ -113,6 +127,21 @@ const familyFirst = (f: Named) => {
   return !COMMON_FIRST.has(normalize(syllables[0])) && syllables.every((s) => s.length <= 5);
 };
 
+/** How many people in a library use each word as a first name or surname. */
+export type NameCounts = Map<string, number>;
+
+/** Counts first names and surnames once for a whole library, so checking thousands of faces stays fast. */
+export function nameCounts(library: Named[]): NameCounts {
+  const taken: NameCounts = new Map();
+  for (const other of library) {
+    const p = nameParts(other.name);
+    // One-word names ("Ronaldo", "Neymar") also block that word for others.
+    const ws = p ? [p.first, p.surname] : words(other.name).length === 1 ? [other.name.replace(/\s*\(.*\)$/, "")] : [];
+    for (const w of new Set(ws.map(normalize))) taken.set(w, (taken.get(w) ?? 0) + 1);
+  }
+  return taken;
+}
+
 /**
  * One-word answers a face accepts on top of its full name. A first name or
  * surname counts alone when all of these hold:
@@ -126,17 +155,11 @@ const familyFirst = (f: Named) => {
  * Listed nicknames (Messi, Shaq, Ali, Sonny) are added separately and
  * always count, so this rule only ever adds answers.
  */
-export function singleNames(face: Named, library: Named[]): string[] {
+export function singleNames(face: Named, library: Named[] | NameCounts): string[] {
   if (face.korean || familyFirst(face)) return [];
   const parts = nameParts(face.name);
   if (!parts) return [];
-  const taken = new Map<string, number>();
-  for (const other of library) {
-    const p = nameParts(other.name);
-    // One-word names ("Ronaldo", "Neymar") also block that word for others.
-    const ws = p ? [p.first, p.surname] : words(other.name).length === 1 ? [other.name.replace(/\s*\(.*\)$/, "")] : [];
-    for (const w of new Set(ws.map(normalize))) taken.set(w, (taken.get(w) ?? 0) + 1);
-  }
+  const taken = Array.isArray(library) ? nameCounts(library) : library;
   const out: string[] = [];
   for (const [word, common] of [
     [parts.first, COMMON_FIRST],
