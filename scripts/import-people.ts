@@ -10,6 +10,7 @@
  *
  *   npm run people:import                     every niche
  *   npm run people:import -- --only nba,tennis only these niches (others keep their last results)
+ *   npm run people:import -- --trim           apply lowered limits to the saved results, no queries
  *   npm run people:import -- --fresh          rerun every niche (a plain run resumes where the last one stopped)
  *
  * The query service allows few requests, sometimes one a minute during
@@ -28,6 +29,8 @@ const arg = (name: string) => {
 };
 const only = arg("--only")?.split(",");
 const fresh = process.argv.includes("--fresh");
+/** Apply lowered limits to the saved results without querying Wikidata again. */
+const trim = process.argv.includes("--trim");
 
 /** Checks every id in the niches against Wikidata's label, so a typo can't pull the wrong people. */
 async function checkIds(niches: Niche[]) {
@@ -64,6 +67,14 @@ async function main() {
   const previous: Imported[] = existsSync(IMPORT_FILE) ? JSON.parse(readFileSync(IMPORT_FILE, "utf8")) : [];
   const results = new Map<string, Imported[]>();
   for (const n of NICHES) results.set(n.id, previous.filter((p) => p.niches.includes(n.id)));
+
+  if (trim) {
+    // Each niche keeps its best-known `limit` people, as if it had just been queried.
+    for (const n of NICHES) results.set(n.id, [...results.get(n.id)!].sort((a, b) => b.fame - a.fame || a.qid.localeCompare(b.qid)).slice(0, n.limit));
+    const all = save(results);
+    console.log(`Trimmed ${previous.length} people to ${all.length} with the current limits.`);
+    return;
+  }
 
   // Without --only, a run picks up where the last one stopped (niches with results are kept); --fresh reruns everything.
   const niches = only ? NICHES.filter((n) => only.includes(n.id)) : NICHES.filter((n) => fresh || !results.get(n.id)?.length);
