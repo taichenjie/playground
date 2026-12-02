@@ -9,14 +9,14 @@
 
 import { famePercentiles, priorRating } from "../../lib/guess/rating.ts";
 import { getMeta, retireMissing, setMeta, upsertAnswer, upsertClue, type ClueRow, type Db } from "../../lib/guess/db.ts";
-import { KOREA_WORLDWIDE_FAME, hash, singleNames, words, type Category, type Face, type Region } from "./logic.ts";
+import { hash, knownWidely, knownWorldwide, nameCounts, singleNames, words, type Category, type Face, type NameCounts, type Region } from "./logic.ts";
 import { LEGEND_BORN } from "../guess/setups.ts";
 import type { Facets } from "../../lib/guess/filters.ts";
 import { NICKNAMES } from "./nicknames.ts";
 
 export const SECTION = "people";
 /** Bump when the way faces.json maps into the database changes, to force a re-sync. */
-const SYNC_RULES = "4: era and reach facets";
+const SYNC_RULES = "5: phase B tags, reach for imports, fame rank per category";
 
 /** A face as stored in faces.json. `status` is a person's decision; see scripts/build-faces.ts. */
 export type StoredFace = Face & { qid: string; status: "unreviewed" | "allowed" | "rejected" };
@@ -27,7 +27,7 @@ export type StoredFace = Face & { qid: string; status: "unreviewed" | "allowed" 
  * singleNames). Other one-word aliases that are just part of the full name
  * ("Woods" from Wikidata) are dropped, so the rule alone decides those.
  */
-export function answersOf(f: StoredFace, library: StoredFace[]): string[] {
+export function answersOf(f: StoredFace, library: StoredFace[] | NameCounts): string[] {
   const full = words(f.name);
   const kept = f.aliases.filter((a) => {
     const w = words(a);
@@ -38,12 +38,13 @@ export function answersOf(f: StoredFace, library: StoredFace[]): string[] {
 
 /**
  * A face's filter tags. Besides what faces.json says directly: `era`
- * (legends or now, from the birth year) and `reach` ("global" for anyone
- * shown in Worldwide play: everyone except Korean stars little known
- * outside Korea, who appear when Korea is picked).
+ * (legends or now, from the birth year), `reach` ("global" for anyone shown
+ * in unfiltered play, see knownWorldwide) and the Wikidata tags (team,
+ * league, position, decade, group, genre, gender; see tags.ts).
  */
 export function facetsOf(f: Face): Facets {
   return {
+    ...f.tags,
     category: [f.category],
     region: [f.region],
     country: f.country ? [f.country] : [],
@@ -51,7 +52,7 @@ export function facetsOf(f: Face): Facets {
     sport: f.sport ? [f.sport] : [],
     born: f.born ? [String(f.born)] : [],
     era: f.born ? [f.born <= LEGEND_BORN ? "legends" : "now"] : [],
-    reach: !f.korean || f.fame >= KOREA_WORLDWIDE_FAME ? ["global"] : [],
+    reach: [...(knownWorldwide(f) ? ["global"] : []), ...(knownWidely(f) ? ["wide"] : [])],
   };
 }
 
@@ -62,11 +63,32 @@ export const clueIdFor = (image: string) => image.replace(/^.*\//, "").replace(/
  * Copies faces.json into the database when it has changed since the last
  * sync. Ratings, plays and quality results already in the database are kept.
  */
+/** The source version of each face list, worked out once per list (hashing thousands of faces on every request adds up). */
+const versions = new WeakMap<StoredFace[], string>();
+
+/**
+ * Fame percentiles within each category, so the least known athlete starts
+ * hard among athletes even if athletes as a whole have more Wikipedia articles.
+ */
+function famePercentilesByCategory(faces: StoredFace[]): number[] {
+  const out = new Array<number>(faces.length);
+  for (const c of new Set(faces.map((f) => f.category))) {
+    const idx = faces.flatMap((f, i) => (f.category === c ? [i] : []));
+    const pct = famePercentiles(idx.map((i) => faces[i].fame));
+    idx.forEach((i, k) => (out[i] = pct[k]));
+  }
+  return out;
+}
+
 export function syncFaces(db: Db, faces: StoredFace[], force = false): boolean {
-  const version = String(hash(SYNC_RULES + JSON.stringify(faces) + JSON.stringify(NICKNAMES)));
+  let version = versions.get(faces);
+  if (!version) {
+    version = String(hash(SYNC_RULES + JSON.stringify(faces) + JSON.stringify(NICKNAMES)));
+    versions.set(faces, version);
+  }
   if (!force && getMeta(db, "people:source") === version) return false;
-  const pool = faces.filter((f) => f.status !== "rejected");
-  const pct = famePercentiles(faces.map((f) => f.fame));
+  const pool = nameCounts(faces.filter((f) => f.status !== "rejected"));
+  const pct = famePercentilesByCategory(faces);
   db.exec("BEGIN");
   try {
     faces.forEach((f, i) => {
