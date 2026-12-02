@@ -1,10 +1,12 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { GameHeader } from "@/components/games/game-header";
 import { Toast, type ToastState } from "@/components/games/toast";
 import { ROUND, SECONDS, scoreOf } from "@/lib/guess/scoring";
 import { LEVELS, choiceQuery, describe, optionsFor, parseChoice, type Challenge, type Choice } from "../logic";
+import { MIN_CLUES } from "../room/logic";
 import type { GuessSetup } from "../setups";
 import { liveStreak, type Saved } from "./saved";
 
@@ -20,6 +22,7 @@ export function Menu({
   onChallenge,
   onDaily,
   onFree,
+  onRoom,
   setPrefs,
   toast,
 }: {
@@ -31,6 +34,8 @@ export function Menu({
   onChallenge: () => void;
   onDaily: () => void;
   onFree: () => void;
+  /** Hosts a live room with these filters. */
+  onRoom: () => void;
   setPrefs: (query: string) => void;
   toast: ToastState;
 }) {
@@ -168,13 +173,22 @@ export function Menu({
           >
             Play {describe(setup, choice)} →
           </button>
+          <button
+            type="button"
+            disabled={loading || !fresh || (c?.pool ?? 0) < MIN_CLUES}
+            onClick={onRoom}
+            title="A live room: everyone on their own phone, same photos at the same moment"
+            className="brut press rounded-full bg-faces px-6 py-3 font-extrabold disabled:opacity-50"
+          >
+            Play with friends
+          </button>
           <span className="font-mono text-xs font-bold">
             {!fresh ? "Counting…" : (c?.pool ?? 0) < ROUND ? `Not enough ${setup.clue.noun}s for this mix yet` : `${c!.pool} ${setup.clue.noun}s in this mix`}
           </span>
         </div>
         <p className="mt-3 font-mono text-[11px] text-ink-soft">
           Choices in one row are alternatives (Football or Tennis); rows combine (Football and Europe). Numbers show how many each choice
-          would give.
+          would give. Play with friends opens a live room with the same mix; have a room code? <Link href="/guess/room" className="underline">Join it here</Link>.
         </p>
       </section>
     </div>

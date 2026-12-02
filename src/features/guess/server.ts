@@ -3,12 +3,13 @@ import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { puzzleNumberFor } from "@/lib/daily";
 import { getClue, namesIn, nicheRatings, openDb, queryClues, recordPlay, reportClue, type ClueRow, type Db } from "@/lib/guess/db";
-import { initials, judge } from "@/lib/guess/judge";
+import { initials, judge, type Named } from "@/lib/guess/judge";
 import { contextualRating } from "@/lib/guess/rating";
 import { SECONDS } from "@/lib/guess/scoring";
 import allFaces from "@/features/whos-that/faces.json";
 import { clueIdFor, facetsOf, syncFaces, type StoredFace } from "@/features/whos-that/library";
 import { dailyRound, menuCounts, nicheKey, parseChoice, pickRound, poolFor, type Challenge, type Choice, type Hidden, type Item, type Revealed } from "./logic";
+import { ROOM, type RoomClue } from "./room/logic";
 import type { GuessSetup } from "./setups";
 
 /*
@@ -144,3 +145,21 @@ export function report(setup: GuessSetup, clueId: string) {
 
 /** The niche a play counts towards: the section's own key for a link's filters, so a client can't invent one. */
 export const nicheFor = (setup: GuessSetup, query: unknown) => nicheKey(setup, parseChoice(setup, new URLSearchParams(typeof query === "string" ? query : "")));
+
+/* ---------- Live rooms ---------- */
+
+/**
+ * A live room's photos, picked once for everyone: the most a room can play
+ * plus spares for sudden death, with their answers (the room server judges
+ * them; they never reach a phone before a photo ends), and the section's
+ * names so a typo isn't forgiven when it's as close to someone else.
+ */
+export function roomRound(setup: GuessSetup, choice: Choice): { clues: RoomClue[]; names: Named[] } {
+  const pool = poolFor(playable(setup, nicheKey(setup, choice)), setup, choice);
+  const count = Math.max(...ROOM.photoChoices) + ROOM.spares;
+  const clues = pickRound(pool, setup, choice, Math.random, new Set(), count).flatMap((x) => {
+    const r = clue(setup, x.id);
+    return r ? [{ ...revealed(setup, r), answerId: r.answerId, aliases: r.aliases }] : [];
+  });
+  return { clues, names: namesIn(db(), setup.library) };
+}

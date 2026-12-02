@@ -25,6 +25,7 @@ npm run dev      # start the dev server at http://localhost:3000
 | Command             | What it does                                         |
 | ------------------- | ---------------------------------------------------- |
 | `npm run dev`       | Dev server with hot reload on http://localhost:3000 |
+| `npm run rooms`     | Live rooms server on port 8787 (run beside `dev`; see Live rooms) |
 | `npm run lint`      | ESLint (Next.js core-web-vitals + TypeScript rules)  |
 | `npm run typecheck` | Generates route types, then runs `tsc --noEmit`      |
 | `npm run build`     | Production build                                     |
@@ -126,13 +127,13 @@ Find the hidden five-letter word in six guesses. One shared puzzle per day (puzz
 
 Shared pieces: `src/lib/daily.ts` (puzzle numbering, seeded shuffles, streaks), `src/features/shared/clue-game/` (engine + screen for the three clue games), `src/features/casino/` (cards, economy, chip stacks). Casino games share one persistent **virtual** bankroll (start 1,000; +100 the day after going broke) and five leagues (Bronze → Diamond) with rising table limits. Chips have no monetary value and are never sold.
 
-### ⚠ Content to fact-check before launch
+### Fact-checked content
 
-These were drafted with AI assistance and are marked `verified: false`. A person must check each entry against a reliable source before the site goes public:
+These were drafted with AI assistance and checked against public sources on 2026-12-02 (all entries now `verified: true`). New entries start as `verified: false` and must be checked before launch:
 
 - `src/features/music-tv/guess-the-song/songs.ts` — 42 songs, clue facts (no lyrics or audio).
-- `src/features/music-tv/four-by-four/puzzles.ts` — 8 puzzles; check every item belongs to exactly one group.
-- `src/features/sports/players.ts` — 26 players: careers, positions, birth years, facts.
+- `src/features/music-tv/four-by-four/puzzles.ts` — 8 puzzles; every item belongs to exactly one group.
+- `src/features/sports/players.ts` — 26 players: careers, positions, birth years, facts. Careers of active players (e.g. LeBron James) need rechecking when they move.
 
 Data files are append-only: inserting or removing entries changes every future day's puzzle.
 
@@ -252,3 +253,35 @@ Code lives in `src/lib/guess/`:
 **Photo checks.** Run `npm run photos:check` (add `--all` to re-measure everything). It measures size, exposure and sharpness, and for people the face: exactly one, detected clearly, big enough in the square the game shows, eyes and mouth not covered (dark glasses, masks, microphones). Photos that pass go into play with no manual review; only a rejection on the review page overrides them. Run it after `npm run faces` adds photos, because new photos don't play until they're checked. Face detection uses the Human library (dev-only, with its models bundled, so nothing is fetched). To check the checks by eye, `node scripts/lib/contact-sheet.ts failed` makes contact sheets in `data/sheets/`.
 
 **Player reports.** Players can report a photo; three reports take it out of play.
+
+## Live rooms (Guess: Play with friends)
+
+Up to 8 players, each on their own phone, see the same photos at the same
+moment; the fastest correct answer gets the point and the first to the target
+wins (default first to 6 of 10). Solo play is unchanged and room games don't
+touch solo points or streaks.
+
+- **Rules:** `src/features/guess/room/logic.ts`, a pure state machine with
+  tests beside it. The room server is the referee: it holds the answers, runs
+  the clock, judges guesses with the same typo rules as solo, and allows up to
+  0.3s for a slow connection.
+- **Room server:** `workers/rooms`, a Cloudflare Worker with one Durable
+  Object per room. Locally it runs under Wrangler with no Cloudflare account.
+- **Site:** `/api/guess/room` picks a room's photos (from the Guess database)
+  and hands them to the room server; `/guess/room?code=BCDF` is the room page;
+  "Play with friends" in any section's free play hosts one.
+
+To try it on the laptop, run both servers:
+
+```bash
+npm run dev      # the site, port 3000
+npm run rooms    # the room server, port 8787
+```
+
+Then open a Guess section, set any filters, tap **Play with friends**, and
+open the invite link on phones on the same Wi-Fi (use the laptop's network
+address, e.g. `http://192.168.1.20:3000/...`, not `localhost`).
+
+At launch the room server is deployed to Cloudflare with `ROOMS_SECRET` set on
+both sides, the site gets `ROOMS_URL` (where its server reaches the rooms
+server) and `NEXT_PUBLIC_ROOMS_URL` (the `wss://` address phones use).

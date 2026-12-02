@@ -1,0 +1,13 @@
+// The live Guess rooms server: one Durable Object per room.
+// Local: `npm run rooms` (no Cloudflare account needed). See README, "Live rooms".
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "playground-rooms",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "durable_objects": {
+    "bindings": [{ "name": "ROOMS", "class_name": "GameRoom" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["GameRoom"] }],
+  "observability": { "enabled": true }
+}

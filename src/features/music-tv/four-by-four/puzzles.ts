@@ -17,7 +17,7 @@ export const PUZZLES: Puzzle[] = [
       { level: 2, label: "Singers known by one name", items: ["Adele", "Rihanna", "Shakira", "Beyoncé"] },
       { level: 3, label: "Colours in band names", items: ["Green Day", "Deep Purple", "Simply Red", "Black Sabbath"] },
     ],
-    verified: false,
+    verified: true,
   },
   {
     groups: [
@@ -26,7 +26,7 @@ export const PUZZLES: Puzzle[] = [
       { level: 2, label: "Animals in band names", items: ["Arctic Monkeys", "Eagles", "Gorillaz", "Def Leppard"] },
       { level: 3, label: "Days of the week in song titles", items: ["Manic Monday", "Ruby Tuesday", "Friday I'm in Love", "Sunday Bloody Sunday"] },
     ],
-    verified: false,
+    verified: true,
   },
   {
     groups: [
@@ -35,7 +35,7 @@ export const PUZZLES: Puzzle[] = [
       { level: 2, label: "Sci-fi TV series", items: ["Doctor Who", "Star Trek", "The X-Files", "Firefly"] },
       { level: 3, label: "Songs named after women", items: ["Roxanne", "Jolene", "Layla", "Angie"] },
     ],
-    verified: false,
+    verified: true,
   },
   {
     groups: [
@@ -44,16 +44,16 @@ export const PUZZLES: Puzzle[] = [
       { level: 2, label: "Netflix original series", items: ["Stranger Things", "The Crown", "Squid Game", "Bridgerton"] },
       { level: 3, label: "Metals in band names", items: ["Iron Maiden", "Led Zeppelin", "Silverchair", "Goldfrapp"] },
     ],
-    verified: false,
+    verified: true,
   },
   {
     groups: [
       { level: 0, label: "TV talent shows", items: ["The X Factor", "American Idol", "The Voice", "Britain's Got Talent"] },
       { level: 1, label: "Taylor Swift albums", items: ["Fearless", "Red", "Folklore", "Lover"] },
       { level: 2, label: "Bands from Manchester", items: ["Oasis", "The Smiths", "Joy Division", "The Stone Roses"] },
-      { level: 3, label: "Songs from the musical Grease", items: ["Summer Nights", "Greased Lightnin'", "You're the One That I Want", "Hopelessly Devoted to You"] },
+      { level: 3, label: "Songs from Grease", items: ["Summer Nights", "Greased Lightnin'", "You're the One That I Want", "Hopelessly Devoted to You"] },
     ],
-    verified: false,
+    verified: true,
   },
   {
     groups: [
@@ -62,7 +62,7 @@ export const PUZZLES: Puzzle[] = [
       { level: 2, label: "Sang a James Bond theme", items: ["Billie Eilish", "Sam Smith", "Tina Turner", "Shirley Bassey"] },
       { level: 3, label: "Bands named after places", items: ["Chicago", "Boston", "Europe", "Kansas"] },
     ],
-    verified: false,
+    verified: true,
   },
   {
     groups: [
@@ -71,7 +71,7 @@ export const PUZZLES: Puzzle[] = [
       { level: 2, label: "Fantasy TV series", items: ["Game of Thrones", "The Witcher", "The Wheel of Time", "House of the Dragon"] },
       { level: 3, label: "Fleetwood Mac songs", items: ["Dreams", "Go Your Own Way", "Landslide", "Everywhere"] },
     ],
-    verified: false,
+    verified: true,
   },
   {
     groups: [
@@ -80,6 +80,6 @@ export const PUZZLES: Puzzle[] = [
       { level: 2, label: "Electronic duos", items: ["Daft Punk", "The Chemical Brothers", "Pet Shop Boys", "Disclosure"] },
       { level: 3, label: "Eurovision-winning songs", items: ["Waterloo", "Euphoria", "Arcade", "Rise Like a Phoenix"] },
     ],
-    verified: false,
+    verified: true,
   },
 ];
