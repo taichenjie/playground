@@ -38,6 +38,8 @@ npm run dev      # start the dev server at http://localhost:3000
 | `npm run countries` | Builds the Guess the Country photo set (see below)   |
 | `npm run objects` | Builds the Guess the Object photo set (see below)   |
 | `npm run animals` | Builds the Guess the Animal list and photo set (see below) |
+| `npm run foods:import` | Imports the Guess the Food library from Wikidata (see below) |
+| `npm run foods`     | Builds the Guess the Food photo set (see below)      |
 
 ## People photos (Guess the Celebrity, Athlete and YouTuber)
 
@@ -174,6 +176,45 @@ photos of young ones.
 
 Commons rate-limits cloud machines, so run step 2 on your own computer.
 
+## Food library and photos (Guess the Food)
+
+One clear photo is shown straight away; the faster the answer, the more it
+scores. Answers are typed: the English name, a local name or spelling
+(pho or phở), singular or plural, with small typos forgiven.
+
+The game never asks or shows where a food comes from. Cuisine is only a
+filter, and only for clearly owned, globally known cuisines (Japanese, Thai,
+Italian…); a dish two countries share or dispute only gets the broad region
+(Asian, Southeast Asian, European), or nothing if the claims cross regions.
+The tag a hint gives and the reveal shows is the food's category alone
+("Noodle dish", "Dessert").
+
+Filters: eight type themes (Dishes; Snacks & bites; Desserts & sweets;
+Drinks; Fruits; Vegetables & herbs; Spices, sauces & ingredients; Seafood &
+meat cuts) that open to 48 categories, plus cuisine. Easy plays everyday food,
+Normal and the Daily Ten everyday and well-known food, "Food nerd" everything.
+
+1. `npm run foods:import` reads `scripts/food-catalog.ts` (which Wikidata
+   classes feed each category, how many to keep) and writes
+   `src/features/food/foods.json`: each food's name, accepted names, category,
+   cuisine tags and fame (Wikidata sitelinks). Brands and products are left
+   out. Review the file before launch: drop anything odd or too vague, fix a
+   name, and keep the cuisine rule above.
+2. `npm run foods` (or `-- --first 20` for a quick sample, `-- --category
+   noodles,tea`, `-- Q11425` for one food, `-- --dry-run`) takes each food's
+   Wikidata picture and photos from its Commons category, up to four per food.
+   Only freely licensed files are kept, with their credit; drawings, maps,
+   packaging and menus are skipped by name, and each photo goes through the
+   automatic checks plus a "no person as the subject" check. Photos go to
+   `public/foods/` (not committed) and their details to
+   `src/features/food/photos.json`. Re-running fills what's missing.
+3. Players can report a bad photo; three reports take it out of play.
+   Setting a photo's `status` to `"rejected"` in `photos.json` removes it for good.
+4. `npm run faces:upload` copies new food photos to R2 as well.
+
+Commons sometimes rate-limits cloud machines; if it does, run it on your own
+computer.
+
 ## Games
 
 ### Word Guess — `/daily-games/word-guess`
@@ -195,6 +236,7 @@ Find the hidden five-letter word in six guesses. One shared puzzle per day (puzz
 | Guess | Guess the Country: four photos per country, hardest first | `/guess/country` | Daily Ten + free play |
 | Guess | Guess the Object: one photo zooming out in four steps | `/guess/object` | Daily Ten + free play |
 | Guess | Guess the Animal: one photo zooming out from a close-up | `/guess/animal` | Daily Ten + free play |
+| Guess | Guess the Food: one clear photo, name it fast | `/guess/food` | Daily Ten + free play |
 | Daily Games | Word Guess | `/daily-games/word-guess` | Daily |
 | Daily Games | Sense Check — five perception tests | `/daily-games/sense-check` | Daily |
 | Music & TV | Guess the Song — progressive text clues | `/music-tv/guess-the-song` | Daily |

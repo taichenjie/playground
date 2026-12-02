@@ -9,6 +9,9 @@ import { contextualRating } from "@/lib/guess/rating";
 import { SECONDS } from "@/lib/guess/scoring";
 import allCountryPhotos from "@/features/country/photos.json";
 import { syncCountries, type CountryPhoto } from "@/features/country/library";
+import foodImport from "@/features/food/foods.json";
+import allFoodPhotos from "@/features/food/photos.json";
+import { syncFoods, type FoodPhoto, type ImportedFood } from "@/features/food/library";
 import allAnimals from "@/features/animal/animals.json";
 import allAnimalPhotos from "@/features/animal/photos.json";
 import { syncAnimals } from "@/features/animal/library";
@@ -77,6 +80,17 @@ export function countryPhotos(): CountryPhoto[] {
   return countryCache.photos;
 }
 
+const FOOD_FILE = join(process.cwd(), "src", "features", "food", "photos.json");
+let foodCache: { mtime: number; photos: FoodPhoto[] } | null = null;
+
+/** Guess the Food's photo list: bundled in production, read from disk while developing. */
+export function foodPhotos(): FoodPhoto[] {
+  if (!dev) return allFoodPhotos as unknown as FoodPhoto[];
+  const mtime = statSync(FOOD_FILE).mtimeMs;
+  if (foodCache?.mtime !== mtime) foodCache = { mtime, photos: JSON.parse(readFileSync(FOOD_FILE, "utf8")) };
+  return foodCache.photos;
+}
+
 const OBJECT_FILE = join(process.cwd(), "src", "features", "object", "photos.json");
 let objectCache: { mtime: number; photos: ObjectPhoto[] } | null = null;
 
@@ -99,7 +113,7 @@ export function animalPhotos(): AnimalPhoto[] {
   return animalCache.photos;
 }
 
-/** The Guess database, synced with faces.json and the country, object and animal photos. Also used by the dev-only review endpoint. */
+/** The Guess database, synced with faces.json and the country, object and animal photos and the foods. Also used by the dev-only review endpoint. */
 export function libraryDb(): Db {
   g.__guessDb ??= openDb(DB_PATH);
   // Picks up new photos and review decisions whenever the lists change.
@@ -107,6 +121,7 @@ export function libraryDb(): Db {
   syncCountries(g.__guessDb, countryPhotos());
   syncObjects(g.__guessDb, objectPhotos());
   syncAnimals(g.__guessDb, allAnimals as Animal[], animalPhotos());
+  syncFoods(g.__guessDb, foodImport as unknown as ImportedFood[], foodPhotos());
   return g.__guessDb;
 }
 const db = () => libraryDb();

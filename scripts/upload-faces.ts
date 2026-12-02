@@ -1,7 +1,7 @@
 /*
  * Copies Guess photos (people from public/faces, countries from
  * public/countries, objects from public/objects, animals from
- * public/animals) to a Cloudflare R2 bucket.
+ * public/animals, foods from public/foods) to a Cloudflare R2 bucket.
  * Only photos the bucket doesn't have yet are uploaded, so it's safe to run
  * after every `npm run faces`.
  *
@@ -16,7 +16,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { ListObjectsV2Command, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 
 /** Local folders under public/, each uploaded under the same name ("faces/…", "countries/…"). */
-const FOLDERS = ["faces", "countries", "objects", "animals"];
+const FOLDERS = ["faces", "countries", "objects", "animals", "foods"];
 
 if (existsSync(".env.local")) process.loadEnvFile(".env.local");
 

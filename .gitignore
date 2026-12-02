@@ -59,3 +59,5 @@ next-env.d.ts
 /public/objects/
 # Guess the Animal photos: rebuilt by `npm run animals`, hosted on Cloudflare R2
 /public/animals/
+# Guess the Food photos: rebuilt by `npm run foods`, hosted on Cloudflare R2
+/public/foods/
