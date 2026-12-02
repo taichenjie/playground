@@ -37,6 +37,7 @@ npm run dev      # start the dev server at http://localhost:3000
 | `npm run faces:upload` | Copies new people and country photos to Cloudflare R2 |
 | `npm run countries` | Builds the Guess the Country photo set (see below)   |
 | `npm run objects` | Builds the Guess the Object photo set (see below)   |
+| `npm run animals` | Builds the Guess the Animal list and photo set (see below) |
 
 ## People photos (Guess the Celebrity, Athlete and YouTuber)
 
@@ -148,6 +149,31 @@ themes (`categories.ts`). Easy plays everyday things, Hard odd ones, Normal both
 
 Commons rate-limits cloud machines, so run it on your own computer.
 
+## Animal photos (Guess the Animal)
+
+Each photo starts 5× zoomed in on its most detailed patch (fur, feathers, an
+eye) and pulls back smoothly to the whole photo over 6 seconds; the faster the
+answer, the more it scores. The 1,154 animals are listed in
+`src/features/animal/roster.ts` in 35 categories under 6 themes, with where
+they live and the extra names players may type ("elephant", "penguin"). Dog
+and cat breeds only play when their category is picked; "Baby animals" plays
+photos of young ones.
+
+1. `npm run animals -- --list` finds every animal on Wikidata (other English
+   names, scientific name, and fame, which seeds the difficulty) and writes
+   `src/features/animal/animals.json`. This step works anywhere.
+2. `npm run animals` then fetches up to 4 photos and 1 baby photo per animal
+   from Commons (its Wikidata picture first, then Commons quality and
+   featured pictures of it, then any photo of it). Only freely licensed files
+   are kept, with their credit, after the automatic checks and a "no person as
+   the subject" check. `-- --limit 20` does a few, `-- Lion "Red panda"`
+   chosen ones, `-- --dry-run` previews. Photos go to `public/animals/` (not
+   committed) and their details to `src/features/animal/photos.json`.
+   Re-running fills what's missing.
+3. `npm run faces:upload` copies new animal photos to R2 as well.
+
+Commons rate-limits cloud machines, so run step 2 on your own computer.
+
 ## Games
 
 ### Word Guess — `/daily-games/word-guess`
@@ -168,6 +194,7 @@ Find the hidden five-letter word in six guesses. One shared puzzle per day (puzz
 | Guess | Guess the YouTuber | `/guess/youtuber` | Daily Ten + free play |
 | Guess | Guess the Country: four photos per country, hardest first | `/guess/country` | Daily Ten + free play |
 | Guess | Guess the Object: one photo zooming out in four steps | `/guess/object` | Daily Ten + free play |
+| Guess | Guess the Animal: one photo zooming out from a close-up | `/guess/animal` | Daily Ten + free play |
 | Daily Games | Word Guess | `/daily-games/word-guess` | Daily |
 | Daily Games | Sense Check — five perception tests | `/daily-games/sense-check` | Daily |
 | Music & TV | Guess the Song — progressive text clues | `/music-tv/guess-the-song` | Daily |
@@ -186,6 +213,10 @@ These were drafted with AI assistance and checked against public sources on 2026
 - `src/features/music-tv/guess-the-song/songs.ts` — 42 songs, clue facts (no lyrics or audio).
 - `src/features/music-tv/four-by-four/puzzles.ts` — 8 puzzles; every item belongs to exactly one group.
 - `src/features/sports/players.ts` — 26 players: careers, positions, birth years, facts. Careers of active players (e.g. LeBron James) need rechecking when they move.
+
+Not yet checked (AI-drafted):
+
+- `src/features/animal/roster.ts` — where each animal lives (regions) and the extra accepted names. Names and fame come from Wikidata.
 
 Data files are append-only: inserting or removing entries changes every future day's puzzle.
 
