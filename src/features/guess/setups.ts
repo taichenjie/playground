@@ -8,10 +8,10 @@
  * Pure data and small functions: imported by the browser and the server.
  */
 
-import type { FacetFilter, Facets } from "../../lib/guess/filters.ts";
-import type { RevealKind } from "./logic.ts";
+import type { FacetFilter, Facets, Level } from "../../lib/guess/filters.ts";
+import type { LadderSetup, LevelSetup, RevealKind } from "./logic.ts";
 
-export type GuessSlug = "celebrity" | "athlete";
+export type GuessSlug = "celebrity" | "athlete" | "country";
 
 export type FacetOption = { id: string; label: string; note?: string };
 
@@ -45,16 +45,32 @@ export type GuessSetup = {
   unfiltered?: { facet: string; add: FacetFilter }[];
   /** Filters offered in free play, in menu order. */
   facets: FacetSetup[];
+  /** A round with no filters, in words ("Whole world"); "Everyone" if left out. */
+  allLabel?: string;
   /**
    * Spread in a round: at most `max` of the ten share a value of `facet`
    * (relaxed only if the pool can't fill the round). Skipped when the player
    * filtered that facet themselves.
    */
   caps: { facet: string; max: number }[];
+  /**
+   * Fixed difficulty pools instead of the relative ones (see poolFor): each
+   * level adds its own filter. Guess the Country's Normal is the best-known
+   * countries and Hard is every country.
+   */
+  levels?: (LevelSetup & { filter: FacetFilter })[];
   clue: {
     kind: "photo";
     /** How the photo comes into view (see revealFrame). */
     reveal: RevealKind;
+    /** For reveal "ladder": the photo steps and their timing. */
+    ladder?: LadderSetup;
+    /**
+     * Hints. Left out: a hint button (tag and initials, half points). For a
+     * ladder: no button, and in `freeAtLastPhoto` levels the tag (the
+     * continent) shows by itself with the last photo, at no cost.
+     */
+    hint?: { button: false; freeAtLastPhoto: Level[] };
     /** "face", "player": used in "Face 3 of 10". */
     noun: string;
     prompt: string;
@@ -115,6 +131,17 @@ const PHOTO = {
   rule: "full name, or a famous first name or surname alone · small typos are forgiven",
 };
 
+/** Continents for Guess the Country. Russia and Turkey count as Europe; Egypt as Africa. */
+export const CONTINENTS: FacetOption[] = [
+  { id: "europe", label: "Europe" },
+  { id: "asia", label: "Asia", note: "Including the Middle East" },
+  { id: "africa", label: "Africa" },
+  { id: "north-america", label: "North America", note: "Including Central America and the Caribbean" },
+  { id: "south-america", label: "South America" },
+  { id: "oceania", label: "Oceania" },
+];
+export const continentLabel = (id: string | undefined) => CONTINENTS.find((c) => c.id === id)?.label ?? "Somewhere";
+
 export const SETUPS: Record<GuessSlug, GuessSetup> = {
   celebrity: {
     slug: "celebrity",
@@ -166,16 +193,62 @@ export const SETUPS: Record<GuessSlug, GuessSetup> = {
       [0, "Who are these people?"],
     ],
   },
+  country: {
+    slug: "country",
+    name: "Guess the Country",
+    short: "Country",
+    blurb: "Four photos, hardest first: a street or view, a dish or festival, a landmark, then the flag or map. Name the country on the earliest photo you can.",
+    bg: "bg-daily",
+    library: "countries",
+    base: {},
+    facets: [{ id: "continent", label: "Continent", anyLabel: "Whole world", options: CONTINENTS }],
+    allLabel: "Whole world",
+    caps: [{ facet: "continent", max: 4 }],
+    levels: [
+      { id: "easy", label: "Easy", note: "Well-known countries; the continent shows with the last photo", filter: { tier: ["known"] } },
+      { id: "normal", label: "Normal", note: "The 50 best-known countries", filter: { tier: ["known"] } },
+      { id: "hard", label: "Geography nerd", note: "Every country in the world, the little-known ones too", filter: {} },
+    ],
+    clue: {
+      kind: "photo",
+      reveal: "ladder",
+      ladder: {
+        steps: [
+          ["street", "nature"],
+          ["food", "culture"],
+          ["landmark"],
+          ["flag", "map", "money"],
+        ],
+        stepSeconds: 6,
+      },
+      hint: { button: false, freeAtLastPhoto: ["easy"] },
+      noun: "country",
+      prompt: "Which country?",
+      placeholder: "Type the country…",
+      rule: "the country’s name; short forms like USA or UK work · small typos are forgiven",
+    },
+    tag: (f) => continentLabel(f.continent?.[0]),
+    ranks: [
+      [2000, "Globetrotter"],
+      [1500, "Seasoned traveller"],
+      [1000, "Backpacker"],
+      [500, "Weekend tourist"],
+      [1, "Reading the map upside down"],
+      [0, "Where am I?"],
+    ],
+  },
 };
 
 export const GUESS_SLUGS = Object.keys(SETUPS) as GuessSlug[];
+
+/** The clue noun in the plural: "faces", "countries". */
+export const plural = (setup: GuessSetup) => (setup.clue.noun.endsWith("y") ? `${setup.clue.noun.slice(0, -1)}ies` : `${setup.clue.noun}s`);
 
 export const setupFor = (slug: string): GuessSetup | null => (slug in SETUPS ? SETUPS[slug as GuessSlug] : null);
 
 /** Sections on the way, shown on the hub. */
 export const UPCOMING: { name: string; blurb: string }[] = [
   { name: "Guess the YouTuber", blurb: "Creators, streamers and internet personalities." },
-  { name: "Guess the Country", blurb: "Flags, outlines and landmarks." },
   { name: "Guess the Food", blurb: "Dishes and ingredients from around the world, rare ones included." },
   { name: "Guess the Object", blurb: "Everyday things, tools and oddities." },
   { name: "Guess the Brand", blurb: "Name the brand from its product." },

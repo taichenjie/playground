@@ -3,7 +3,7 @@ import { setupFor } from "@/features/guess/setups";
 
 /**
  * POST /api/guess/clue  (every body also has `section` and the round's filters as `query`)
- *   { id, action: "guess", guess: "taylor swift", seconds, hint }  → { correct, forgiven, clue? }
+ *   { id, action: "guess", guess: "taylor swift", seconds, hint, step? }  → { correct, forgiven, clue? }
  *   { id, action: "hint" }                                          → { label, initials }
  *   { id, action: "reveal", missed?: true, seconds, hint }          → { clue }
  *   { id, action: "report" }                                        → { ok }
@@ -16,7 +16,8 @@ export async function POST(request: Request) {
   const setup = setupFor(typeof body.section === "string" ? body.section : "");
   if (!setup) return Response.json({ error: "Unknown section" }, { status: 404 });
   const id = typeof body.id === "string" ? body.id : "";
-  const play = { seconds: Number(body.seconds) || 0, hint: body.hint === true, niche: nicheFor(setup, body.query) };
+  // `step`: in a photo ladder (Guess the Country), the photo on screen when the clue ended.
+  const play = { seconds: Number(body.seconds) || 0, hint: body.hint === true, niche: nicheFor(setup, body.query), step: Number(body.step) || undefined };
   const result =
     body.action === "guess"
       ? guess(setup, id, typeof body.guess === "string" ? body.guess : "", play)

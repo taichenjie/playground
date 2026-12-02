@@ -79,6 +79,8 @@ export type Room = {
   /** Everyone in the section's library, so a typo isn't forgiven when it's as close to someone else. */
   names: Named[];
   settings: Settings;
+  /** How long each photo is in play: 15s, or longer for a photo ladder (Guess the Country). */
+  clueMs: number;
   players: Player[];
   hostId: string | null;
   phase: Phase;
@@ -125,7 +127,10 @@ export const targetFor = (photos: number) => Math.floor(photos / 2) + 1;
 /** Fewest clues a room needs: the smallest round, plus one spare. */
 export const MIN_CLUES = ROOM.photoChoices[0] + 1;
 
-export function newRoom(code: string, section: string, label: string, clues: RoomClue[], names: Named[], now: number): Room {
+/** Shortest and longest clock a room accepts per photo. */
+export const CLUE_MS_RANGE = [5_000, 60_000] as const;
+
+export function newRoom(code: string, section: string, label: string, clues: RoomClue[], names: Named[], now: number, clueMs: number = ROOM.clueMs): Room {
   const choices: number[] = photoChoices(clues.length);
   const photos = choices.includes(ROOM.defaultPhotos) ? ROOM.defaultPhotos : choices[choices.length - 1];
   return {
@@ -135,6 +140,7 @@ export function newRoom(code: string, section: string, label: string, clues: Roo
     clues,
     names,
     settings: { photos, target: photos === ROOM.defaultPhotos ? ROOM.defaultTarget : targetFor(photos) },
+    clueMs: Math.min(CLUE_MS_RANGE[1], Math.max(CLUE_MS_RANGE[0], Math.round(clueMs) || ROOM.clueMs)),
     players: [],
     hostId: null,
     phase: "lobby",
@@ -235,7 +241,7 @@ function guess(active: Room, room: Room, e: Extract<RoomEvent, { type: "guess" }
   if (room.correct.some((c) => c.id === player.id)) return ok(room);
   const serverMs = now - room.at;
   // Too early, or past the clock (allowing for a slow connection).
-  if (serverMs < 0 || serverMs > ROOM.clueMs + ROOM.latencyCapMs) return ok(room);
+  if (serverMs < 0 || serverMs > clueMsOf(room) + ROOM.latencyCapMs) return ok(room);
   const sinceWrong = now - player.wrongAt;
   if (sinceWrong < ROOM.wrongPauseMs) return ok(room, [{ to: player.id, reply: { t: "wait", index: room.index, ms: ROOM.wrongPauseMs - sinceWrong } }]);
 
@@ -246,7 +252,7 @@ function guess(active: Room, room: Room, e: Extract<RoomEvent, { type: "guess" }
     return ok({ ...active, players }, [{ to: player.id, reply: { t: "wrong", index: room.index } }]);
   }
   const ms = answerMs(e.ms, serverMs);
-  if (ms > ROOM.clueMs) return ok(room);
+  if (ms > clueMsOf(room)) return ok(room);
   const correct = [...room.correct, { id: player.id, ms, forgiven: verdict.forgiven }];
   // The first correct answer opens a short window for a faster one still on its way.
   const next: Room = room.phase === "photo" ? { ...active, phase: "judging", until: now + ROOM.graceMs, correct } : { ...active, correct };
@@ -265,13 +271,16 @@ export function answerMs(clientMs: number, serverMs: number) {
 
 /* ---------- The clock ---------- */
 
+/** The room's clock per photo (rooms made before it was set use the standard 15s). */
+const clueMsOf = (room: Room) => room.clueMs ?? ROOM.clueMs;
+
 function tick(room: Room, now: number): Result {
   switch (room.phase) {
     case "lobby":
     case "over":
       return ok(now - room.lastActivity >= ROOM.idleMs ? { ...room, phase: "closed" } : room);
     case "photo":
-      if (now - room.at < ROOM.clueMs + ROOM.latencyCapMs) return ok(room);
+      if (now - room.at < clueMsOf(room) + ROOM.latencyCapMs) return ok(room);
       return ok(award(room, now));
     case "judging":
       return ok(now >= room.until ? award(room, now) : room);
@@ -324,7 +333,7 @@ export function nextWake(room: Room): number | null {
     case "over":
       return room.lastActivity + ROOM.idleMs;
     case "photo":
-      return room.at + ROOM.clueMs + ROOM.latencyCapMs;
+      return room.at + clueMsOf(room) + ROOM.latencyCapMs;
     case "judging":
     case "reveal":
       return room.until;
@@ -336,7 +345,7 @@ export function nextWake(room: Room): number | null {
 /* ---------- What players see ---------- */
 
 export type PublicPlayer = { id: string; name: string; score: number; connected: boolean };
-type Shown = Pick<RoomClue, "id" | "image" | "name" | "tag" | "credit">;
+type Shown = Pick<RoomClue, "id" | "image" | "name" | "tag" | "credit" | "steps">;
 export type PastPhoto = Shown & { winners: Correct[] };
 
 export type RoomView = {
@@ -349,8 +358,8 @@ export type RoomView = {
   /** Photo counts the host can pick. */
   choices: number[];
   players: PublicPlayer[];
-  /** The photo in play: its image only, and when it starts and ends on every screen. */
-  photo: { index: number; image: string; at: number; ends: number } | null;
+  /** The photo in play: its image only (a ladder's photo keys, in order), and when it starts and ends on every screen. */
+  photo: { index: number; image: string; steps?: string[]; at: number; ends: number } | null;
   /** Players who have answered the current photo correctly (during the short judging window). */
   solved: string[];
   /** The photo just played, with its name, while it's revealed. */
@@ -364,7 +373,7 @@ export type RoomView = {
   history: PastPhoto[];
 };
 
-const shown = (c: RoomClue): Shown => ({ id: c.id, image: c.image, name: c.name, tag: c.tag, credit: c.credit });
+const shown = (c: RoomClue): Shown => ({ id: c.id, image: c.image, name: c.name, tag: c.tag, credit: c.credit, ...(c.steps ? { steps: c.steps } : {}) });
 
 /** The room as every player sees it. Never includes the name of a photo still in play. */
 export function view(room: Room): RoomView {
@@ -381,7 +390,7 @@ export function view(room: Room): RoomView {
     settings: room.settings,
     choices: photoChoices(room.clues.length),
     players: room.players.map(({ id, name, score, connected }) => ({ id, name, score, connected })),
-    photo: inPlay && clue ? { index: room.index, image: clue.image, at: room.at, ends: room.at + ROOM.clueMs } : null,
+    photo: inPlay && clue ? { index: room.index, image: clue.image, steps: clue.steps?.map((s) => s.image), at: room.at, ends: room.at + clueMsOf(room) } : null,
     solved: room.phase === "judging" ? room.correct.map((c) => c.id) : [],
     last: room.phase === "reveal" || room.phase === "over" ? (history[history.length - 1] ?? null) : null,
     preload: upcoming?.image ?? null,

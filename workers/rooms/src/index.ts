@@ -17,6 +17,7 @@ import { DurableObject } from "cloudflare:workers";
 import type { Named } from "../../../src/lib/guess/judge.ts";
 import {
   CODE,
+  CLUE_MS_RANGE,
   MIN_CLUES,
   apply,
   newRoom,
@@ -36,7 +37,8 @@ export interface Env {
   ROOMS_SECRET?: string;
 }
 
-type NewRoom = { section: string; label: string; clues: RoomClue[]; names: Named[] };
+/** `clueMs`: each photo's clock, longer for a photo ladder (Guess the Country). */
+type NewRoom = { section: string; label: string; clues: RoomClue[]; names: Named[]; clueMs?: number };
 
 const json = (data: unknown, status = 200) => Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
 
@@ -44,7 +46,8 @@ function readNewRoom(body: unknown): NewRoom | null {
   const b = body as Partial<NewRoom> | null;
   if (!b || typeof b.section !== "string" || typeof b.label !== "string" || !Array.isArray(b.clues) || !Array.isArray(b.names)) return null;
   if (b.clues.length < MIN_CLUES || b.clues.length > 40) return null;
-  return { section: b.section, label: b.label, clues: b.clues, names: b.names };
+  const clueMs = typeof b.clueMs === "number" && b.clueMs >= CLUE_MS_RANGE[0] && b.clueMs <= CLUE_MS_RANGE[1] ? b.clueMs : undefined;
+  return { section: b.section, label: b.label, clues: b.clues, names: b.names, clueMs };
 }
 
 export default {
@@ -81,7 +84,7 @@ export class GameRoom extends DurableObject<Env> {
   /** Makes the room. False if this code is already in use. */
   async init(code: string, setup: NewRoom): Promise<boolean> {
     if (this.room && this.room.phase !== "closed") return false;
-    this.room = newRoom(code, setup.section, setup.label, setup.clues, setup.names, Date.now());
+    this.room = newRoom(code, setup.section, setup.label, setup.clues, setup.names, Date.now(), setup.clueMs);
     await this.schedule();
     return true;
   }

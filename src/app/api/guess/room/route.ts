@@ -1,7 +1,7 @@
-import { describe, parseChoice } from "@/features/guess/logic";
+import { clockFor, describe, parseChoice } from "@/features/guess/logic";
 import { MIN_CLUES } from "@/features/guess/room/logic";
 import { roomRound } from "@/features/guess/server";
-import { setupFor } from "@/features/guess/setups";
+import { plural, setupFor } from "@/features/guess/setups";
 
 /**
  * POST /api/guess/room  { section: "athlete", query: "sport=Football" }  → { code }
@@ -23,13 +23,13 @@ export async function POST(request: Request) {
 
   const choice = parseChoice(setup, new URLSearchParams(String(body.query ?? "")));
   const { clues, names } = roomRound(setup, choice);
-  if (clues.length < MIN_CLUES) return Response.json({ error: `Not enough ${setup.clue.noun}s for this mix` }, { status: 400 });
+  if (clues.length < MIN_CLUES) return Response.json({ error: `Not enough ${plural(setup)} for this mix` }, { status: 400 });
 
   try {
     const res = await fetch(`${ROOMS_URL}/rooms`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-rooms-secret": ROOMS_SECRET },
-      body: JSON.stringify({ section: setup.slug, label: describe(setup, choice), clues, names }),
+      body: JSON.stringify({ section: setup.slug, label: describe(setup, choice), clues, names, clueMs: clockFor(setup) * 1000 }),
       cache: "no-store",
     });
     const data = (await res.json()) as { code?: string; error?: string };

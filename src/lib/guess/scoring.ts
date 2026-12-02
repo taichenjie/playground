@@ -4,13 +4,18 @@
 
 /** Seconds on the clock for each clue. */
 export const SECONDS = 15;
-/** Clues in a round. */
+/** Clues in a Daily Ten, and a free-play round unless the player picks another length. */
 export const ROUND = 10;
+/** Round lengths a player can pick in free play. */
+export const ROUND_CHOICES = [5, 10, 20] as const;
 
-/** typed: what the player entered for the guess that counted; forgiven: accepted despite a typo. */
-export type Answer = { correct: boolean; seconds: number; hint: boolean; guesses: number; typed?: string; forgiven?: boolean };
+/**
+ * typed: what the player entered for the guess that counted; forgiven: accepted despite a typo.
+ * step: in a photo-ladder section (Guess the Country), the photo (1 to 4) on screen when they answered.
+ */
+export type Answer = { correct: boolean; seconds: number; hint: boolean; guesses: number; typed?: string; forgiven?: boolean; step?: number };
 
-export type TierId = "lightning" | "blazing" | "quick" | "steady" | "close" | "buzzer" | "missed";
+export type TierId = "lightning" | "blazing" | "quick" | "steady" | "close" | "buzzer" | "photo1" | "photo2" | "photo3" | "photo4" | "missed";
 
 export type Tier = {
   id: TierId;
@@ -50,19 +55,39 @@ export const MISSED: Tier = {
   square: "⬛",
 };
 
+/**
+ * Tiers for a photo ladder (Guess the Country): four photos from hardest to
+ * easiest, and the photo you answer on sets the points. `within` is the
+ * photo's number.
+ */
+export const STEP_TIERS: Tier[] = [
+  { id: "photo1", label: "First photo", icon: "⚡", within: 1, points: 250, color: "#ffc53d", ink: "#141414", square: "🟨" },
+  { id: "photo2", label: "Second photo", icon: "🔥", within: 2, points: 190, color: "#ff8a3d", ink: "#141414", square: "🟧" },
+  { id: "photo3", label: "Third photo", icon: "✦", within: 3, points: 140, color: "#a78bfa", ink: "#141414", square: "🟪" },
+  { id: "photo4", label: "Last photo", icon: "●", within: 4, points: 100, color: "#4ea8ff", ink: "#141414", square: "🟦" },
+];
+
 /** The tier for an answer time (or for the clock right now, while playing). */
 export const tierAt = (seconds: number) => TIERS.find((t) => seconds <= t.within) ?? TIERS.at(-1)!;
 
-export const tierFor = (a: Answer) => (a.correct ? tierAt(a.seconds) : MISSED);
+/** The tier for a ladder photo (1 to 4). */
+export const tierAtStep = (step: number) => STEP_TIERS[Math.min(STEP_TIERS.length, Math.max(1, Math.round(step))) - 1];
+
+export const tierFor = (a: Answer) => (!a.correct ? MISSED : a.step ? tierAtStep(a.step) : tierAt(a.seconds));
+
+/** The tiers a section plays with: speed tiers, or photo tiers for a ladder. */
+export const tiersFor = (ladder: boolean) => (ladder ? STEP_TIERS : TIERS);
 
 /** The tier's points; a hint halves them. */
 export function pointsFor(a: Answer) {
   if (!a.correct) return 0;
-  const p = tierAt(a.seconds).points;
+  const p = tierFor(a).points;
   return a.hint ? Math.round(p / 2) : p;
 }
 
 export const MAX_SCORE = ROUND * TIERS[0].points;
+/** The most a round of `clues` can score. */
+export const maxScore = (clues: number) => clues * TIERS[0].points;
 
 export const scoreOf = (answers: Answer[]) => answers.reduce((s, a) => s + pointsFor(a), 0);
 

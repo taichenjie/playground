@@ -41,7 +41,7 @@ const library = Array.from({ length: 600 }, (_, i) => {
   return { id: `c${face.id}`, answerId: face.id, facets: facetsOf(face), rating: -face.fame, fame: face.fame, korean: face.korean };
 });
 const q = (s: string) => new URLSearchParams(s);
-const choose = (facets: Choice["facets"], level: Choice["level"] = "normal"): Choice => ({ facets, level });
+const choose = (facets: Choice["facets"], level: Choice["level"] = "normal"): Choice => ({ facets, level, count: 10 });
 
 describe("choices in links", () => {
   it("reads several values per filter, drops unknown filters and values, and writes them back the same way", () => {
@@ -154,7 +154,7 @@ describe("challenge links", () => {
   it("ignore junk ids and scores", () => {
     assert.equal(parseChallenge(q("sport=Football")), null);
     assert.deepEqual(parseChallenge(q("vs=ok1.<script>.ok1.ok2&beat=-5")), { ids: ["ok1", "ok2"], score: null });
-    assert.equal(parseChallenge(q(`vs=${Array.from({ length: 30 }, (_, i) => `id${i}`).join(".")}`))!.ids.length, 10);
+    assert.equal(parseChallenge(q(`vs=${Array.from({ length: 30 }, (_, i) => `id${i}`).join(".")}`))!.ids.length, 20);
   });
 });
 
@@ -169,5 +169,21 @@ describe("revealing a photo", () => {
     assert.equal(revealFrame("flash", 0.7, 15).visible, true);
     assert.equal(revealFrame("flash", 1.2, 15).visible, false);
     assert.equal(revealFrame("flash", 14, 15).visible, true);
+  });
+});
+
+describe("round length", () => {
+  it("reads 5, 10 or 20 from a link, defaulting to the Daily Ten's 10", () => {
+    assert.equal(parseChoice(athlete, new URLSearchParams("n=5")).count, 5);
+    assert.equal(parseChoice(athlete, new URLSearchParams("n=20")).count, 20);
+    assert.equal(parseChoice(athlete, new URLSearchParams("n=7")).count, 10);
+    assert.equal(choiceQuery(athlete, parseChoice(athlete, new URLSearchParams("n=20&sport=Tennis"))), "sport=Tennis&n=20");
+    assert.equal(choiceQuery(athlete, parseChoice(athlete, new URLSearchParams("n=10"))), "");
+  });
+  it("draws that many, and challenge links carry up to 20", () => {
+    const pool = poolFor(library, athlete, EVERYONE);
+    assert.equal(pickRound(pool, athlete, EVERYONE, mulberry32(1), new Set(), 20).length, 20);
+    const ids = Array.from({ length: 20 }, (_, i) => `a${i}`);
+    assert.equal(parseChallenge(new URLSearchParams(`vs=${ids.join(".")}`))?.ids.length, 20);
   });
 });

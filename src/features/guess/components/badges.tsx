@@ -3,8 +3,8 @@
 import { motion } from "motion/react";
 import { TIERS, pointsFor, tierFor, type Answer, type Tier } from "@/lib/guess/scoring";
 
-/** What an answer would score right now; it drops a tier as the clock runs. */
-export function LiveTier({ tier, hint }: { tier: Tier; hint: boolean }) {
+/** What an answer would score right now; it drops a tier as the clock runs (or, in a ladder, with each new photo). */
+export function LiveTier({ tier, tiers = TIERS, hint }: { tier: Tier; tiers?: Tier[]; hint: boolean }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
       <span className="font-mono text-[11px] font-bold">Worth now</span>
@@ -18,7 +18,7 @@ export function LiveTier({ tier, hint }: { tier: Tier; hint: boolean }) {
         {tier.icon} {tier.label} +{hint ? Math.round(tier.points / 2) : tier.points}
       </motion.span>
       <span className="flex gap-1" aria-hidden>
-        {TIERS.map((t) => (
+        {tiers.map((t) => (
           <span key={t.id} className="size-2.5 rounded-full border-2 border-ink" style={{ background: t.points <= tier.points ? t.color : "transparent" }} />
         ))}
       </span>

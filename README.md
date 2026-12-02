@@ -34,7 +34,8 @@ npm run dev      # start the dev server at http://localhost:3000
 | `npm run words`     | Regenerates the Word Guess dictionary from `answers.ts` + `word-list` |
 | `npm run check`     | Lint, type-check, test and build in one go           |
 | `npm run faces`     | Builds the people photo set for Guess the Celebrity and Guess the Athlete (see below) |
-| `npm run faces:upload` | Copies new people photos to Cloudflare R2         |
+| `npm run faces:upload` | Copies new people and country photos to Cloudflare R2 |
+| `npm run countries` | Builds the Guess the Country photo set (see below)   |
 
 ## People photos (Guess the Celebrity, Guess the Athlete)
 
@@ -78,6 +79,31 @@ the game.
 Photo keys include a hash of the image, so they can be cached forever; a
 replaced photo gets a new key.
 
+## Country photos (Guess the Country)
+
+Each country is played as a ladder of four photos, hardest first: a street
+or nature scene, then food or culture, then a landmark, then its flag, map or
+banknote. A new photo joins every 6 seconds (or sooner with "Next photo"), and
+the earlier you answer the more it scores (250, 190, 140, 100). Normal, Easy
+and the Daily Ten use the 50 well-known countries in
+`src/features/country/countries.ts`; "Geography nerd" plays all 197. Easy also
+shows the continent with the last photo.
+
+1. `npm run countries` (or `npm run countries -- JP FR` for some, `-- --known`
+   for the 50 well-known, `-- --dry-run` to preview) finds photos through
+   Wikidata and Wikimedia Commons: about 35 per well-known country (8 street,
+   6 nature, 6 food, 6 culture, 6 landmark, flag, map, money) and about 15 for
+   the rest. Things shared by two countries (Niagara Falls, the euro) are
+   skipped. Only freely licensed files are kept, with their credit, and each
+   photo goes through the automatic checks plus a "no stranger's portrait"
+   check. Photos go to `public/countries/` (not committed) and their details
+   to `src/features/country/photos.json`. Re-running fills what's missing.
+2. Players can report a bad photo; three reports take it out of play.
+   Setting a photo's `status` to `"rejected"` in `photos.json` removes it for good.
+3. `npm run faces:upload` copies new country photos to R2 as well.
+
+Commons rate-limits cloud machines, so run it on your own computer.
+
 ## Games
 
 ### Word Guess — `/daily-games/word-guess`
@@ -95,6 +121,7 @@ Find the hidden five-letter word in six guesses. One shared puzzle per day (puzz
 | --- | --- | --- | --- |
 | Guess | Guess the Celebrity: name the face as the photo sharpens | `/guess/celebrity` | Daily Ten + free play |
 | Guess | Guess the Athlete | `/guess/athlete` | Daily Ten + free play |
+| Guess | Guess the Country: four photos per country, hardest first | `/guess/country` | Daily Ten + free play |
 | Daily Games | Word Guess | `/daily-games/word-guess` | Daily |
 | Daily Games | Sense Check — five perception tests | `/daily-games/sense-check` | Daily |
 | Music & TV | Guess the Song — progressive text clues | `/music-tv/guess-the-song` | Daily |

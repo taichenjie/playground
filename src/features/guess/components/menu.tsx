@@ -4,10 +4,10 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { GameHeader } from "@/components/games/game-header";
 import { Toast, type ToastState } from "@/components/games/toast";
-import { ROUND, SECONDS, scoreOf } from "@/lib/guess/scoring";
-import { LEVELS, choiceQuery, describe, optionsFor, parseChoice, type Challenge, type Choice } from "../logic";
+import { ROUND, ROUND_CHOICES, SECONDS, scoreOf } from "@/lib/guess/scoring";
+import { choiceQuery, describe, levelsFor, optionsFor, parseChoice, type Challenge, type Choice } from "../logic";
 import { MIN_CLUES } from "../room/logic";
-import type { GuessSetup } from "../setups";
+import { plural, type GuessSetup } from "../setups";
 import { liveStreak, type Saved } from "./saved";
 
 type Counts = { pool: number; facets: Record<string, Record<string, number>> };
@@ -78,13 +78,13 @@ export function Menu({
       {challenge && challengeChoice && (
         <section className="brut rounded-[28px] bg-daily p-6 sm:p-8">
           <p className="font-mono text-xs font-bold">
-            Challenge · {challenge.ids.length} {setup.clue.noun}s · {describe(setup, challengeChoice)}
+            Challenge · {challenge.ids.length} {plural(setup)} · {describe(setup, challengeChoice)}
           </p>
           <h2 className="wide mt-2 text-3xl font-black uppercase sm:text-4xl">
             {challenge.score !== null ? `Beat ${challenge.score} points` : "You’ve been challenged"}
           </h2>
           <p className="mt-2 max-w-2xl text-sm leading-relaxed font-medium">
-            A friend played this exact set and sent it to you. Same {setup.clue.noun}s, same order. Doesn’t count for your streak.
+            A friend played this exact set and sent it to you. Same {plural(setup)}, same order. Doesn’t count for your streak.
           </p>
           <button
             type="button"
@@ -100,7 +100,9 @@ export function Menu({
       {/* Daily */}
       <section className={`brut rounded-[28px] p-6 sm:p-8 ${setup.bg}`}>
         <p className="font-mono text-xs font-bold">
-          Daily #{puzzle} · {ROUND} {setup.clue.noun}s · {SECONDS}s each · same set for everyone
+          Daily #{puzzle} · {ROUND} {plural(setup)} ·{" "}
+          {setup.clue.ladder ? `${setup.clue.ladder.steps.length} photos each, a new one every ${setup.clue.ladder.stepSeconds}s` : `${SECONDS}s each`} · same set for
+          everyone
         </p>
         <h2 className="wide mt-2 text-3xl font-black uppercase sm:text-4xl">The Daily Ten</h2>
         <p className="mt-2 max-w-2xl text-sm leading-relaxed font-medium">
@@ -131,7 +133,7 @@ export function Menu({
         <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
           <h2 className="wide text-2xl font-black uppercase sm:text-3xl">Free play</h2>
           <p className="font-mono text-xs font-bold">
-            Mix any filters · a fresh ten every time
+            No filters is a random mix · a fresh set every time
             {saved.free.rounds > 0 && ` · ${saved.free.rounds} played · best ${saved.free.best}`}
           </p>
         </div>
@@ -152,10 +154,18 @@ export function Menu({
             </FilterRow>
           );
         })}
-        <FilterRow label="Difficulty" hint="relative to your mix">
-          {LEVELS.map((l) => (
+        <FilterRow label="Difficulty" hint={setup.levels ? "which countries can come up" : "relative to your mix"}>
+          {levelsFor(setup).map((l) => (
             <Chip key={l.id} on={choice.level === l.id} title={l.note} onClick={() => set({ ...choice, level: l.id })}>
               {l.label}
+            </Chip>
+          ))}
+        </FilterRow>
+
+        <FilterRow label="Round" hint={`${plural(setup)} per round`}>
+          {ROUND_CHOICES.map((n) => (
+            <Chip key={n} on={choice.count === n} title={n === 5 ? "A quick one" : n === 20 ? "A long one" : undefined} onClick={() => set({ ...choice, count: n })}>
+              {n}
             </Chip>
           ))}
         </FilterRow>
@@ -163,11 +173,11 @@ export function Menu({
         <div className="mt-6 flex flex-wrap items-center gap-4">
           <button
             type="button"
-            disabled={loading || !fresh || (c?.pool ?? 0) < ROUND}
+            disabled={loading || !fresh || (c?.pool ?? 0) < choice.count}
             onClick={onFree}
             className="brut press rounded-full bg-ink px-7 py-3 font-extrabold text-paper disabled:opacity-50"
           >
-            Play {describe(setup, choice)} →
+            Play {choice.count} · {describe(setup, choice)} →
           </button>
           <button
             type="button"
@@ -179,7 +189,11 @@ export function Menu({
             Play with friends
           </button>
           <span className="font-mono text-xs font-bold">
-            {!fresh ? "Counting…" : (c?.pool ?? 0) < ROUND ? `Not enough ${setup.clue.noun}s for this mix yet` : `${c!.pool} ${setup.clue.noun}s in this mix`}
+            {!fresh
+              ? "Counting…"
+              : (c?.pool ?? 0) < choice.count
+                ? `Not enough ${plural(setup)} for ${choice.count} in this mix yet`
+                : `${c!.pool} ${plural(setup)} in this mix`}
           </span>
         </div>
         <p className="mt-3 font-mono text-[11px] text-ink-soft">
