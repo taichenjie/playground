@@ -12,7 +12,21 @@ import { pointsFor, scoreOf, tierAt, tierAtStep, tierFor, tiersFor, type Answer 
 import { writeJSON } from "@/lib/storage";
 import { useDailyPuzzle } from "@/lib/use-daily-puzzle";
 import { useHydrated } from "@/lib/use-hydrated";
-import { MAX_GUESSES, choiceQuery, clockFor, describe, parseChallenge, parseChoice, revealFrame, stepAt, type Challenge, type Hidden, type Revealed } from "../logic";
+import {
+  MAX_GUESSES,
+  choiceQuery,
+  clockFor,
+  describe,
+  focusOrigin,
+  pacingFor,
+  parseChallenge,
+  parseChoice,
+  revealFrame,
+  stepAt,
+  type Challenge,
+  type Hidden,
+  type Revealed,
+} from "../logic";
 import { clueUrl } from "../media";
 import { roomHref } from "../room/logic";
 import { SETUPS, type GuessSetup, type GuessSlug } from "../setups";
@@ -79,6 +93,9 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
   /** Seconds per clue: 15, or a ladder's steps × seconds per photo. */
   const SECONDS = clockFor(setup);
   const ladder = setup.clue.ladder;
+  /** A section scored by step (a ladder's photo, a stepped zoom's level) rather than by seconds. */
+  const pace = pacingFor(setup);
+  const zooming = setup.clue.reveal === "zoom";
   const { toast, show } = useToast();
   const router = useRouter();
   const [saved, setSaved] = useState<Saved>(() => {
@@ -130,7 +147,9 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
   const left = Math.max(0, SECONDS - elapsed);
   /** For a ladder: the photo on screen now (1 = the first), limited to the photos this clue has. */
   const steps = clue?.steps ?? [];
-  const step = ladder ? Math.min(steps.length || 1, stepAt(ladder, elapsed)) : 0;
+  const step = ladder ? Math.min(steps.length || 1, stepAt(ladder, elapsed)) : pace ? stepAt(pace, elapsed) : 0;
+  /** The last step this clue has: a ladder's photos, or a stepped zoom's levels. */
+  const lastStep = ladder ? steps.length : (pace?.steps ?? 0);
   /** A hint that halves the points: one the player asked for. */
   const paidHint = !!hint && !hint.free;
 
@@ -286,12 +305,12 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
       guesses: opts.used ?? guesses + (correct ? 1 : 0),
       typed: opts.typed,
       forgiven: opts.forgiven,
-      ...(ladder ? { step } : {}),
+      ...(pace ? { step } : {}),
     };
     const nextAnswers = [...answers, a];
     setAnswers(nextAnswers);
     if (opts.clue) setRevealed((prev) => Object.assign([...prev], { [index]: opts.clue }));
-    else fetchReveal(index, clue.id, mode, roundQuery, { seconds: Math.min(SECONDS, elapsed), hint: paidHint, ...(ladder ? { step } : {}) });
+    else fetchReveal(index, clue.id, mode, roundQuery, { seconds: Math.min(SECONDS, elapsed), hint: paidHint, ...(pace ? { step } : {}) });
     if (mode === "daily") {
       const got = opts.clue;
       update((s) =>
@@ -314,7 +333,7 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
     const myTurn = turn.current;
     setChecking(true);
     try {
-      const r = await clueApi<GuessResult>({ id: clue.id, action: "guess", guess: value, seconds: Math.min(SECONDS, elapsed), hint: paidHint, ...(ladder ? { step } : {}) });
+      const r = await clueApi<GuessResult>({ id: clue.id, action: "guess", guess: value, seconds: Math.min(SECONDS, elapsed), hint: paidHint, ...(pace ? { step } : {}) });
       if (turn.current !== myTurn) return; // the clock ran out meanwhile
       if (r.correct) return finishClue(true, { typed: value, forgiven: r.forgiven, clue: r.clue });
       const g = guesses + 1;
@@ -342,11 +361,11 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
     if (!free) inputRef.current?.focus({ preventScroll: true });
   };
 
-  /** A ladder: show the next photo now instead of waiting (the clock jumps to it, so the points drop as if you'd waited). */
+  /** A ladder or stepped zoom: go to the next photo or zoom level now instead of waiting (the clock jumps to it, so the points drop as if you'd waited). */
   const nextPhoto = () => {
-    if (!ladder || phase !== "playing" || step >= steps.length) return;
+    if (!pace || phase !== "playing" || step >= lastStep) return;
     const t = performance.now();
-    setStartedAt(t - step * ladder.stepSeconds * 1000);
+    setStartedAt(t - step * pace.stepSeconds * 1000);
     setNow(t);
     setViewing(null);
     inputRef.current?.focus({ preventScroll: true });
@@ -380,10 +399,10 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
   /** Leave mid-round. Daily: the clue on screen counts as missed and the rest wait for later. */
   const exit = () => {
     if (mode === "daily" && phase === "playing" && clue) {
-      const missed: Answer = { correct: false, seconds: Math.min(SECONDS, elapsed), hint: paidHint, guesses, ...(ladder ? { step } : {}) };
+      const missed: Answer = { correct: false, seconds: Math.min(SECONDS, elapsed), hint: paidHint, guesses, ...(pace ? { step } : {}) };
       const ans = [...answers, missed];
       update((s) => (s.live ? { ...s, live: { ...s.live, answers: ans } } : s));
-      fetchReveal(index, clue.id, "daily", "", { seconds: Math.min(SECONDS, elapsed), hint: paidHint, ...(ladder ? { step } : {}) });
+      fetchReveal(index, clue.id, "daily", "", { seconds: Math.min(SECONDS, elapsed), hint: paidHint, ...(pace ? { step } : {}) });
     }
     turn.current++;
     setPhase("menu");
@@ -463,7 +482,7 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
   const lastAnswer = answers[index];
   const shown = revealedClues[index];
   const score = scoreOf(answers);
-  const { blur, zoom, visible } = reveal ? { blur: 0, zoom: 1, visible: true } : revealFrame(setup.clue.reveal, elapsed, SECONDS);
+  const { blur, zoom, visible } = reveal ? { blur: 0, zoom: 1, visible: true } : revealFrame(setup.clue.reveal, elapsed, SECONDS, setup.clue.zoom);
   const noun = setup.clue.noun;
   // A ladder shows one of its photos large: the newest, or one tapped in the strip below.
   const endedOn = Math.max(0, (lastAnswer?.step ?? 1) - 1);
@@ -471,7 +490,7 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
   const ladderPhotos = reveal && shown?.steps?.length ? shown.steps : null;
   const image = ladder ? (ladderPhotos?.[viewIdx]?.image ?? steps[viewIdx] ?? clue.image) : clue.image;
   const credited = ladderPhotos?.[viewIdx] ?? shown;
-  const tier = ladder ? tierAtStep(step) : tierAt(elapsed);
+  const tier = pace ? tierAtStep(step) : tierAt(elapsed);
   const badge =
     mode === "daily"
       ? `Daily #${puzzle}`
@@ -550,12 +569,12 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
               src={clueUrl(image)}
               alt={`Mystery ${noun}`}
               draggable={false}
-              className={`size-full object-cover select-none ${ladder ? "object-center" : "object-top"}`}
+              className={`size-full object-cover select-none ${ladder || zooming ? "object-center" : "object-top"}`}
               style={{
                 filter: `blur(${blur}px)`,
                 transform: `scale(${zoom})`,
                 opacity: visible ? 1 : 0,
-                transformOrigin: "50% 28%",
+                transformOrigin: zooming ? focusOrigin(clue.focus) : "50% 28%",
                 transition: reveal ? "filter 0.4s, transform 0.5s" : "filter 0.12s linear, transform 0.12s linear",
               }}
             />
@@ -641,7 +660,7 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
           {!reveal ? (
             <>
               <h2 className="wide text-3xl leading-none font-black uppercase">{setup.clue.prompt}</h2>
-              <LiveTier tier={tier} tiers={tiersFor(!!ladder)} hint={paidHint} />
+              <LiveTier tier={tier} tiers={tiersFor(!!pace)} hint={paidHint} />
               <input
                 ref={inputRef}
                 value={guess}
@@ -682,9 +701,9 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
                     💡 Hint (½ points)
                   </button>
                 )}
-                {ladder && step < steps.length && (
+                {pace && step < lastStep && (
                   <button type="button" onClick={nextPhoto} className="brut-sm press rounded-full bg-daily px-4 py-2 text-sm font-extrabold">
-                    Next photo →
+                    {ladder ? "Next photo →" : "Zoom out →"}
                   </button>
                 )}
                 <button type="button" onClick={() => finishClue(false)} className="brut-sm press rounded-full bg-paper px-4 py-2 text-sm font-extrabold">

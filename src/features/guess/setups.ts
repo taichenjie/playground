@@ -9,7 +9,7 @@
  */
 
 import type { FacetFilter, Facets, Level } from "../../lib/guess/filters.ts";
-import type { LadderSetup, LevelSetup, RevealKind } from "./logic.ts";
+import type { LadderSetup, LevelSetup, RevealKind, ZoomSetup } from "./logic.ts";
 
 export type GuessSlug = "celebrity" | "athlete" | "country";
 
@@ -65,6 +65,8 @@ export type GuessSetup = {
     reveal: RevealKind;
     /** For reveal "ladder": the photo steps and their timing. */
     ladder?: LadderSetup;
+    /** For reveal "zoom": how far in it starts, how long it takes to pull back, and whether in steps. */
+    zoom?: ZoomSetup;
     /**
      * Hints. Left out: a hint button (tag and initials, half points). For a
      * ladder: no button, and in `freeAtLastPhoto` levels the tag (the

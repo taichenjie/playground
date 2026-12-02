@@ -13,6 +13,7 @@ import allFaces from "@/features/whos-that/faces.json";
 import { clueIdFor, facetsOf, syncFaces, type StoredFace } from "@/features/whos-that/library";
 import {
   buildLadder,
+  clockFor,
   dailyRound,
   hash,
   ladderId,
@@ -24,6 +25,7 @@ import {
   poolFor,
   type Challenge,
   type Choice,
+  type Focus,
   type Hidden,
   type Item,
   type LadderSetup,
@@ -79,7 +81,7 @@ export function libraryDb(): Db {
 }
 const db = () => libraryDb();
 
-type PlayItem = Item & { image: string };
+type PlayItem = Item & { image: string; focus?: Focus };
 /** A ladder section's answer: its playable photos, to build ladders from. */
 type LadderItem = Item & { photos: { id: string; answerId: string; kind: string; image: string; rating: number }[] };
 
@@ -92,7 +94,14 @@ function playable(setup: GuessSetup, niche: string): PlayItem[] {
   const rows = queryClues(db(), setup.library, setup.base);
   if (rows.length >= 40 || !dev) {
     const local = nicheRatings(db(), niche);
-    return rows.map((r) => ({ id: r.clueId, answerId: r.answerId, facets: r.facets, image: r.media, rating: contextualRating(r.rating, local.get(r.clueId)) }));
+    return rows.map((r) => ({
+      id: r.clueId,
+      answerId: r.answerId,
+      facets: r.facets,
+      image: r.media,
+      rating: contextualRating(r.rating, local.get(r.clueId)),
+      ...(r.focus ? { focus: r.focus } : {}),
+    }));
   }
   return storedFaces()
     .filter((f) => f.status !== "rejected")
@@ -100,7 +109,7 @@ function playable(setup: GuessSetup, niche: string): PlayItem[] {
     .filter((x) => Object.entries(setup.base).every(([k, v]) => v.some((value) => x.facets[k]?.includes(value))));
 }
 
-const hide = (x: PlayItem): Hidden => ({ id: x.id, image: x.image });
+const hide = (x: PlayItem): Hidden => ({ id: x.id, image: x.image, ...(x.focus ? { focus: x.focus } : {}) });
 
 /**
  * A ladder section's answers, one item each, with their playable photos. An
@@ -208,7 +217,7 @@ function clue(setup: GuessSetup, clueId: string): ClueRow | null {
 
 /** A clue's answer and credits. A ladder's id brings all its photos, each with its own credit. */
 function revealed(setup: GuessSetup, r: ClueRow, id = r.clueId): Revealed {
-  const out: Revealed = { id, image: r.media, name: r.name, tag: setup.tag(r.facets), credit: r.credit as Revealed["credit"] };
+  const out: Revealed = { id, image: r.media, name: r.name, tag: setup.tag(r.facets), credit: r.credit as Revealed["credit"], ...(r.focus ? { focus: r.focus } : {}) };
   if (!setup.clue.ladder) return out;
   const steps = ladderPhotoIds(id).flatMap((x) => {
     const p = getClue(db(), x);
@@ -228,7 +237,8 @@ type PlayInfo = { seconds: number; hint: boolean; niche: string; step?: number }
  */
 function record(setup: GuessSetup, clueId: string, correct: boolean, play: PlayInfo) {
   const ladder = setup.clue.ladder;
-  if (!ladder) return recordPlay(db(), clueId, { correct, seconds: play.seconds, hint: play.hint }, SECONDS, play.niche);
+  // A zoom reveal's clock can differ from the usual 15s (a stepped zoom runs its steps' length).
+  if (!ladder) return recordPlay(db(), clueId, { correct, seconds: play.seconds, hint: play.hint }, setup.clue.reveal === "zoom" ? clockFor(setup) : SECONDS, play.niche);
   const ids = ladderPhotoIds(clueId);
   const step = Math.min(ids.length, Math.max(1, Math.round(Number(play.step) || 1)));
   ids.slice(0, step).forEach((id, i) => {

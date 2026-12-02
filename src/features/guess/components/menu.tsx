@@ -4,8 +4,8 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { GameHeader } from "@/components/games/game-header";
 import { Toast, type ToastState } from "@/components/games/toast";
-import { ROUND, ROUND_CHOICES, SECONDS, scoreOf } from "@/lib/guess/scoring";
-import { choiceQuery, describe, levelsFor, optionsFor, parseChoice, type Challenge, type Choice } from "../logic";
+import { ROUND, ROUND_CHOICES, scoreOf } from "@/lib/guess/scoring";
+import { choiceQuery, clockFor, describe, levelsFor, optionsFor, parseChoice, type Challenge, type Choice } from "../logic";
 import { MIN_CLUES } from "../room/logic";
 import { plural, type GuessSetup } from "../setups";
 import { liveStreak, type Saved } from "./saved";
@@ -101,7 +101,10 @@ export function Menu({
       <section className={`brut rounded-[28px] p-6 sm:p-8 ${setup.bg}`}>
         <p className="font-mono text-xs font-bold">
           Daily #{puzzle} · {ROUND} {plural(setup)} ·{" "}
-          {setup.clue.ladder ? `${setup.clue.ladder.steps.length} photos each, a new one every ${setup.clue.ladder.stepSeconds}s` : `${SECONDS}s each`} · same set for
+          {setup.clue.ladder
+            ? `${setup.clue.ladder.steps.length} photos each, a new one every ${setup.clue.ladder.stepSeconds}s`
+            : `${clockFor(setup)}s each`}{" "}
+          · same set for
           everyone
         </p>
         <h2 className="wide mt-2 text-3xl font-black uppercase sm:text-4xl">The Daily Ten</h2>

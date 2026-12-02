@@ -60,6 +60,7 @@ CREATE TABLE IF NOT EXISTS clues (
   width INTEGER,
   height INTEGER,
   quality TEXT NOT NULL DEFAULT '{}',
+  focus TEXT,
   status TEXT NOT NULL DEFAULT 'pending',
   rating REAL NOT NULL,
   plays INTEGER NOT NULL DEFAULT 0,
@@ -96,6 +97,9 @@ export function openDb(path: string): Db {
   // Databases made before niches existed: add the column to their plays.
   const cols = db.prepare("PRAGMA table_info(plays)").all() as { name: string }[];
   if (!cols.some((c) => c.name === "niche")) db.exec("ALTER TABLE plays ADD COLUMN niche TEXT NOT NULL DEFAULT ''");
+  // ...and before zoom reveals: add the focus point to their clues.
+  const clueCols = db.prepare("PRAGMA table_info(clues)").all() as { name: string }[];
+  if (!clueCols.some((c) => c.name === "focus")) db.exec("ALTER TABLE clues ADD COLUMN focus TEXT");
   return db;
 }
 
@@ -126,6 +130,8 @@ export type ClueInput = {
   kind?: string;
   width?: number | null;
   height?: number | null;
+  /** For a zoom reveal: where the zoom starts, [x, y] as fractions of the photo (see Focus in src/features/guess/logic.ts). */
+  focus?: [number, number] | null;
   /** Starting rating for a new clue (see priorRating); ignored once the clue exists. */
   prior: number;
   /**
@@ -137,10 +143,22 @@ export type ClueInput = {
 
 export function upsertClue(db: Db, c: ClueInput) {
   db.prepare(
-    `INSERT INTO clues (id, answer_id, kind, media, credit, width, height, status, rating) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO clues (id, answer_id, kind, media, credit, width, height, focus, status, rating) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET answer_id = excluded.answer_id, kind = excluded.kind, media = excluded.media,
-       credit = excluded.credit, width = COALESCE(excluded.width, clues.width), height = COALESCE(excluded.height, clues.height)`,
-  ).run(c.id, c.answerId, c.kind ?? "photo", c.media, JSON.stringify(c.credit ?? {}), c.width ?? null, c.height ?? null, c.reviewed ?? "pending", c.prior);
+       credit = excluded.credit, width = COALESCE(excluded.width, clues.width), height = COALESCE(excluded.height, clues.height),
+       focus = excluded.focus`,
+  ).run(
+    c.id,
+    c.answerId,
+    c.kind ?? "photo",
+    c.media,
+    JSON.stringify(c.credit ?? {}),
+    c.width ?? null,
+    c.height ?? null,
+    c.focus ? JSON.stringify(c.focus) : null,
+    c.reviewed ?? "pending",
+    c.prior,
+  );
   if (c.reviewed) db.prepare("UPDATE clues SET status = ? WHERE id = ?").run(c.reviewed, c.id);
   else if (c.reviewed === null) {
     db.prepare(
@@ -180,7 +198,19 @@ export type ClueRow = {
   media: string;
   credit: unknown;
   facets: Facets;
+  /** For a zoom reveal: where the zoom starts, if the photo has a focus point. */
+  focus?: [number, number];
 };
+
+type RawClue = Omit<ClueRow, "aliases" | "credit" | "facets" | "focus"> & { aliases: string; credit: string; focus: string | null };
+
+const parseClue = ({ focus, ...r }: RawClue, facets: Facets): ClueRow => ({
+  ...r,
+  aliases: JSON.parse(r.aliases),
+  credit: JSON.parse(r.credit),
+  facets,
+  ...(focus ? { focus: JSON.parse(focus) as [number, number] } : {}),
+});
 
 /** SQL conditions for a facet filter: one sub-query per facet, values OR'd within it. */
 function filterSql(filter: FacetFilter): { sql: string; params: string[] } {
@@ -201,14 +231,14 @@ export function queryClues(db: Db, section: string, filter: FacetFilter = {}): C
   const f = filterSql(filter);
   const rows = db
     .prepare(
-      `SELECT c.id AS clueId, c.answer_id AS answerId, a.name, a.aliases, a.fame, c.rating, c.plays, c.kind, c.media, c.credit
+      `SELECT c.id AS clueId, c.answer_id AS answerId, a.name, a.aliases, a.fame, c.rating, c.plays, c.kind, c.media, c.credit, c.focus
        FROM clues c JOIN answers a ON a.id = c.answer_id
        WHERE a.section = ? AND ${PLAYABLE_SQL}${f.sql}
        ORDER BY c.id`,
     )
-    .all(section, ...f.params) as (Omit<ClueRow, "aliases" | "credit" | "facets"> & { aliases: string; credit: string })[];
+    .all(section, ...f.params) as RawClue[];
   const facets = facetsFor(db, [...new Set(rows.map((r) => r.answerId))]);
-  return rows.map((r) => ({ ...r, aliases: JSON.parse(r.aliases), credit: JSON.parse(r.credit), facets: facets.get(r.answerId) ?? {} }));
+  return rows.map((r) => parseClue(r, facets.get(r.answerId) ?? {}));
 }
 
 function facetsFor(db: Db, answerIds: string[]): Map<string, Facets> {
@@ -247,12 +277,12 @@ export function countByFacet(db: Db, section: string, filter: FacetFilter, facet
 export function getClue(db: Db, clueId: string): ClueRow | null {
   const r = db
     .prepare(
-      `SELECT c.id AS clueId, c.answer_id AS answerId, a.name, a.aliases, a.fame, c.rating, c.plays, c.kind, c.media, c.credit
+      `SELECT c.id AS clueId, c.answer_id AS answerId, a.name, a.aliases, a.fame, c.rating, c.plays, c.kind, c.media, c.credit, c.focus
        FROM clues c JOIN answers a ON a.id = c.answer_id WHERE c.id = ?`,
     )
-    .get(clueId) as (Omit<ClueRow, "aliases" | "credit" | "facets"> & { aliases: string; credit: string }) | undefined;
+    .get(clueId) as RawClue | undefined;
   if (!r) return null;
-  return { ...r, aliases: JSON.parse(r.aliases), credit: JSON.parse(r.credit), facets: facetsFor(db, [r.answerId]).get(r.answerId) ?? {} };
+  return parseClue(r, facetsFor(db, [r.answerId]).get(r.answerId) ?? {});
 }
 
 /** Every active answer's names in a section, for spotting guesses closer to someone else. */
