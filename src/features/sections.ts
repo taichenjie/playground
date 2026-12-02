@@ -48,7 +48,7 @@ export const sections: Section[] = [
     href: "/guess",
     tagline: "See it. Name it. Faster than anyone.",
     description:
-      "Name the celebrity or athlete before the photo comes into focus. Every section has its own Daily Ten and streak, plus free play where you mix any filters you like, down to the smallest niche.",
+      "Name the celebrity, athlete or YouTuber before the photo comes into focus. Every section has its own Daily Ten and streak, plus free play where you mix any filters you like, down to the smallest niche.",
     planned: [
       ...GUESS_SLUGS.map((slug) => ({ name: SETUPS[slug].name, blurb: SETUPS[slug].blurb, href: `/guess/${slug}` })),
       ...UPCOMING,

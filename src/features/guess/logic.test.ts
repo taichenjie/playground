@@ -85,6 +85,19 @@ describe("pools", () => {
     assert.ok(korea.every((x) => x.korean) && korea.some((x) => x.fame < 50));
   });
 
+  it("keeps imported people known only in their niche out of unfiltered play, and shows them once any filter is picked", () => {
+    const imported = (id: string, fame: number, team: string) => {
+      const face = { id, category: "athletes", korean: false, region: "europe", born: 1995, sport: "Football", fame, niches: ["premier-league"], tags: { team: [team] } } as unknown as Face;
+      return { id: `c${id}`, answerId: id, facets: facetsOf(face), rating: 0, fame, korean: false };
+    };
+    const lib = [...library, imported("star", 120, "Arsenal F.C."), imported("squad", 12, "Arsenal F.C.")];
+    const everyone = poolFor(lib, athlete, EVERYONE).map((x) => x.answerId);
+    assert.ok(everyone.includes("star") && !everyone.includes("squad"));
+    for (const facets of [{ team: ["Arsenal F.C."] }, { sport: ["Football"] }, { region: ["europe"] }] as Choice["facets"][]) {
+      assert.ok(poolFor(lib, athlete, choose(facets)).some((x) => x.answerId === "squad"), JSON.stringify(facets));
+    }
+  });
+
   it("makes difficulty relative to the filtered pool", () => {
     const all = poolFor(library, athlete, choose({ sport: ["Football"] }));
     const easy = poolFor(library, athlete, choose({ sport: ["Football"] }, "easy"));

@@ -4,7 +4,7 @@ const nextConfig: NextConfig = {
   /* config options here */
   cacheComponents: true,
   partialPrefetching: true,
-  // Who's That? became the Guess sections (Celebrity and Athlete). Old links keep working.
+  // Who's That? became the Guess sections (Celebrity, Athlete and YouTuber). Old links keep working.
   async redirects() {
     const play = "/whos-that/play";
     const c = (value: string) => [{ type: "query" as const, key: "c", value }];
@@ -12,7 +12,8 @@ const nextConfig: NextConfig = {
       { source: "/whos-that", destination: "/guess", permanent: true },
       { source: "/whos-that/review", destination: "/guess/review", permanent: true },
       { source: play, has: c("athletes"), destination: "/guess/athlete", permanent: true },
-      { source: play, has: c("(?<role>singers|actors|comedians|creators|public)"), destination: "/guess/celebrity?category=:role", permanent: true },
+      { source: play, has: c("creators"), destination: "/guess/youtuber", permanent: true },
+      { source: play, has: c("(?<role>singers|actors|comedians|public)"), destination: "/guess/celebrity?category=:role", permanent: true },
       { source: play, has: [{ type: "query", key: "region", value: "korea" }], destination: "/guess/celebrity", permanent: true },
       { source: play, has: c("celebrities"), destination: "/guess/celebrity", permanent: true },
       { source: play, destination: "/guess", permanent: true },

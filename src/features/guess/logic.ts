@@ -76,7 +76,7 @@ export function nicheKey(setup: GuessSetup, c: Pick<Choice, "facets">): string {
 export function libraryFilter(setup: GuessSetup, c: Pick<Choice, "facets">): FacetFilter {
   const out: FacetFilter = { ...setup.base };
   for (const [facet, values] of Object.entries(c.facets)) if (values.length) out[facet] = values;
-  for (const u of setup.unfiltered ?? []) if (!c.facets[u.facet]?.length) Object.assign(out, u.add);
+  if (setup.unfiltered && !Object.values(c.facets).some((v) => v.length)) Object.assign(out, setup.unfiltered);
   return out;
 }
 
@@ -157,8 +157,8 @@ export function menuCounts<T extends Item>(items: T[], setup: GuessSetup, c: Cho
   const base = items.filter((x) => matchesFilter(x.facets, setup.base));
   const facets: Record<string, Record<string, number>> = {};
   for (const f of setup.facets) {
-    // Counted as if this facet were picked: its "while unfiltered" limits
-    // (Worldwide's global-only Korean stars) don't apply to its own choices.
+    // Counted as if this facet were picked: the "nothing picked" limit
+    // (well-known people only) doesn't apply once any choice is made.
     const others = libraryFilter(setup, { facets: { ...c.facets, [f.id]: ["picked"] } });
     facets[f.id] = facetCounts(base, others, f.id);
   }
