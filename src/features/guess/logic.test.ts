@@ -15,8 +15,13 @@ import {
   parseChallenge,
   parseChoice,
   pickRound,
+  clockFor,
+  focusOrigin,
+  pacingFor,
   poolFor,
   revealFrame,
+  stepAt,
+  zoomAt,
   type Choice,
 } from "./logic.ts";
 import { SETUPS } from "./setups.ts";
@@ -183,6 +188,43 @@ describe("revealing a photo", () => {
     assert.equal(revealFrame("flash", 1.2, 15).visible, false);
     assert.equal(revealFrame("flash", 14, 15).visible, true);
   });
+
+  it("zooms out smoothly from a detail to the whole photo", () => {
+    const z = { from: 5, seconds: 6 };
+    assert.equal(zoomAt(z, 0), 5);
+    assert.ok(Math.abs(zoomAt(z, 3) - Math.sqrt(5)) < 1e-9);
+    assert.equal(zoomAt(z, 6), 1);
+    assert.equal(zoomAt(z, 14), 1);
+    assert.deepEqual(revealFrame("zoom", 0, 15, z), { blur: 0, zoom: 5, visible: true });
+    assert.equal(revealFrame("zoom", 0, 15).zoom, 1);
+  });
+
+  it("zooms out in steps, the last being the whole photo", () => {
+    const z = { from: 8, seconds: 24, steps: 4 };
+    assert.equal(zoomAt(z, 0), 8);
+    assert.equal(zoomAt(z, 5.9), 8);
+    assert.ok(Math.abs(zoomAt(z, 6) - 4) < 1e-9);
+    assert.ok(Math.abs(zoomAt(z, 12) - 2) < 1e-9);
+    assert.equal(zoomAt(z, 18), 1);
+    assert.equal(zoomAt(z, 30), 1);
+  });
+
+  it("starts the zoom at the photo's focus point", () => {
+    assert.equal(focusOrigin([0.25, 0.6]), "25.0% 60.0%");
+    assert.equal(focusOrigin(), "50% 50%");
+  });
+
+  it("scores a stepped zoom by step and a smooth one by speed", () => {
+    const clue = { ...celebrity.clue, reveal: "zoom" as const };
+    const stepped = { ...celebrity, clue: { ...clue, zoom: { from: 8, seconds: 24, steps: 4 } } };
+    const smooth = { ...celebrity, clue: { ...clue, zoom: { from: 5, seconds: 6 } } };
+    assert.deepEqual(pacingFor(stepped), { steps: 4, stepSeconds: 6 });
+    assert.equal(clockFor(stepped), 24);
+    assert.equal(stepAt(pacingFor(stepped)!, 13), 3);
+    assert.equal(pacingFor(smooth), null);
+    assert.equal(clockFor(smooth), 15);
+    assert.equal(pacingFor(celebrity), null);
+  });
 });
 
 describe("round length", () => {
@@ -198,5 +240,56 @@ describe("round length", () => {
     assert.equal(pickRound(pool, athlete, EVERYONE, mulberry32(1), new Set(), 20).length, 20);
     const ids = Array.from({ length: 20 }, (_, i) => `a${i}`);
     assert.equal(parseChallenge(new URLSearchParams(`vs=${ids.join(".")}`))?.ids.length, 20);
+  });
+});
+
+describe("themed picker", async () => {
+  const { searchOptions, quickPicksFor, themeOf } = await import("./logic.ts");
+  const { SETUPS } = await import("./setups.ts");
+  const themed = {
+    ...SETUPS.country,
+    facets: [
+      {
+        id: "category",
+        label: "Category",
+        anyLabel: "All",
+        options: [
+          { id: "kitchen", label: "Kitchen & cooking" },
+          { id: "tools", label: "Tools", note: "Car, garden and workshop" },
+          { id: "pets", label: "Pets" },
+        ],
+      },
+    ],
+    themes: [
+      { id: "home", label: "Home", icon: "🏠", facet: "category", values: ["kitchen", "pets"] },
+      { id: "work", label: "Work", icon: "🔧", facet: "category", values: ["tools"] },
+    ],
+    quickPicks: ["a", "b", "c", "d", "e", "f"].map((l) => ({ label: l, query: `category=${l}` })),
+  };
+
+  it("finds options by the start of a word in their label, note or theme", () => {
+    assert.deepEqual(searchOptions(themed, "kit").map((o) => o.id), ["kitchen"]);
+    assert.deepEqual(searchOptions(themed, "COOK").map((o) => o.id), ["kitchen"]);
+    assert.deepEqual(searchOptions(themed, "garden").map((o) => o.id), ["tools"]);
+    assert.deepEqual(searchOptions(themed, "home").map((o) => o.id).sort(), ["kitchen", "pets"]);
+    assert.deepEqual(searchOptions(themed, "zebra"), []);
+    assert.deepEqual(searchOptions(themed, "  "), []);
+  });
+
+  it("ranks label matches above theme matches", () => {
+    const withHomePets = { ...themed, themes: [{ id: "x", label: "Pets corner", icon: "", facet: "category", values: ["kitchen"] }] };
+    assert.equal(searchOptions(withHomePets, "pets")[0].id, "pets");
+  });
+
+  it("rotates quick picks by day and wraps around", () => {
+    assert.deepEqual(quickPicksFor(themed, 0).map((p) => p.label), ["a", "b", "c", "d"]);
+    assert.deepEqual(quickPicksFor(themed, 1).map((p) => p.label), ["e", "f", "a", "b"]);
+    assert.deepEqual(quickPicksFor(themed, 0, 4, 4).map((p) => p.label), ["e", "f", "a", "b"]);
+    assert.equal(quickPicksFor({ ...themed, quickPicks: undefined }, 3).length, 0);
+  });
+
+  it("knows which theme a value is in", () => {
+    assert.equal(themeOf(themed, "category", "tools")?.id, "work");
+    assert.equal(themeOf(themed, "category", "nope"), undefined);
   });
 });

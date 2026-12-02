@@ -4,10 +4,12 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { GameHeader } from "@/components/games/game-header";
 import { Toast, type ToastState } from "@/components/games/toast";
-import { ROUND, ROUND_CHOICES, SECONDS, scoreOf } from "@/lib/guess/scoring";
-import { choiceQuery, describe, levelsFor, optionsFor, parseChoice, type Challenge, type Choice } from "../logic";
+import { ROUND, ROUND_CHOICES, scoreOf } from "@/lib/guess/scoring";
+import { choiceQuery, clockFor, describe, levelsFor, optionsFor, parseChoice, type Challenge, type Choice } from "../logic";
 import { MIN_CLUES } from "../room/logic";
 import { plural, type GuessSetup } from "../setups";
+import { Chip, FilterRow } from "./chips";
+import { ThemedPicker } from "./picker";
 import { liveStreak, type Saved } from "./saved";
 
 type Counts = { pool: number; facets: Record<string, Record<string, number>> };
@@ -101,8 +103,12 @@ export function Menu({
       <section className={`brut rounded-[28px] p-6 sm:p-8 ${setup.bg}`}>
         <p className="font-mono text-xs font-bold">
           Daily #{puzzle} · {ROUND} {plural(setup)} ·{" "}
-          {setup.clue.ladder ? `${setup.clue.ladder.steps.length} photos each, a new one every ${setup.clue.ladder.stepSeconds}s` : `${SECONDS}s each`} · same set for
-          everyone
+          {setup.clue.ladder
+            ? `${setup.clue.ladder.steps.length} photos each, a new one every ${setup.clue.ladder.stepSeconds}s`
+            : setup.clue.zoom?.steps
+              ? `${setup.clue.zoom.steps} zoom steps each, closer is worth more`
+              : `${clockFor(setup)}s each`}{" "}
+          · same set for everyone
         </p>
         <h2 className="wide mt-2 text-3xl font-black uppercase sm:text-4xl">The Daily Ten</h2>
         <p className="mt-2 max-w-2xl text-sm leading-relaxed font-medium">
@@ -138,51 +144,76 @@ export function Menu({
           </p>
         </div>
 
-        {setup.facets.map((f) => {
-          const picked = choice.facets[f.id] ?? [];
-          const n = c?.facets[f.id];
-          return (
-            <FilterRow key={f.id} label={f.label} hint={picked.length > 1 ? "any of these" : "pick one or more"}>
-              <Chip on={!picked.length} onClick={() => set({ ...choice, facets: { ...choice.facets, [f.id]: [] } })}>
-                {f.anyLabel}
-              </Chip>
-              {f.top ? (
-                <BigFacet options={optionsFor(setup, f.id, n)} top={f.top} picked={picked} counts={n} label={f.label} onToggle={(v) => toggle(f.id, v)} />
-              ) : (
-                optionsFor(setup, f.id, n).map((o) => (
-                  <Chip key={o.id} on={picked.includes(o.id)} n={n ? (n[o.id] ?? 0) : undefined} title={o.note} onClick={() => toggle(f.id, o.id)}>
-                    {o.label}
+        {setup.themes ? (
+          <ThemedPicker
+            setup={setup}
+            day={puzzle}
+            choice={choice}
+            counts={c}
+            fresh={fresh}
+            loading={loading}
+            set={set}
+            play={(next) => {
+              if (next) set(next);
+              onFree();
+            }}
+          />
+        ) : (
+          <>
+            {setup.facets.map((f) => {
+              const picked = choice.facets[f.id] ?? [];
+              const n = c?.facets[f.id];
+              return (
+                <FilterRow key={f.id} label={f.label} hint={picked.length > 1 ? "any of these" : "pick one or more"}>
+                  <Chip on={!picked.length} onClick={() => set({ ...choice, facets: { ...choice.facets, [f.id]: [] } })}>
+                    {f.anyLabel}
                   </Chip>
-                ))
-              )}
+                  {f.top ? (
+                    <BigFacet options={optionsFor(setup, f.id, n)} top={f.top} picked={picked} counts={n} label={f.label} onToggle={(v) => toggle(f.id, v)} />
+                  ) : (
+                    optionsFor(setup, f.id, n).map((o) => (
+                      <Chip key={o.id} on={picked.includes(o.id)} n={n ? (n[o.id] ?? 0) : undefined} title={o.note} onClick={() => toggle(f.id, o.id)}>
+                        {o.label}
+                      </Chip>
+                    ))
+                  )}
+                </FilterRow>
+              );
+            })}
+            <FilterRow label="Difficulty" hint={setup.levels ? "which countries can come up" : "relative to your mix"}>
+              {levelsFor(setup).map((l) => (
+                <Chip key={l.id} on={choice.level === l.id} title={l.note} onClick={() => set({ ...choice, level: l.id })}>
+                  {l.label}
+                </Chip>
+              ))}
             </FilterRow>
-          );
-        })}
-        <FilterRow label="Difficulty" hint={setup.levels ? "which countries can come up" : "relative to your mix"}>
-          {levelsFor(setup).map((l) => (
-            <Chip key={l.id} on={choice.level === l.id} title={l.note} onClick={() => set({ ...choice, level: l.id })}>
-              {l.label}
-            </Chip>
-          ))}
-        </FilterRow>
 
-        <FilterRow label="Round" hint={`${plural(setup)} per round`}>
-          {ROUND_CHOICES.map((n) => (
-            <Chip key={n} on={choice.count === n} title={n === 5 ? "A quick one" : n === 20 ? "A long one" : undefined} onClick={() => set({ ...choice, count: n })}>
-              {n}
-            </Chip>
-          ))}
-        </FilterRow>
+            <FilterRow label="Round" hint={`${plural(setup)} per round`}>
+              {ROUND_CHOICES.map((n) => (
+                <Chip
+                  key={n}
+                  on={choice.count === n}
+                  title={n === 5 ? "A quick one" : n === 20 ? "A long one" : undefined}
+                  onClick={() => set({ ...choice, count: n })}
+                >
+                  {n}
+                </Chip>
+              ))}
+            </FilterRow>
+          </>
+        )}
 
         <div className="mt-6 flex flex-wrap items-center gap-4">
-          <button
-            type="button"
-            disabled={loading || !fresh || (c?.pool ?? 0) < choice.count}
-            onClick={onFree}
-            className="brut press rounded-full bg-ink px-7 py-3 font-extrabold text-paper disabled:opacity-50"
-          >
-            Play {choice.count} · {describe(setup, choice)} →
-          </button>
+          {!setup.themes && (
+            <button
+              type="button"
+              disabled={loading || !fresh || (c?.pool ?? 0) < choice.count}
+              onClick={onFree}
+              className="brut press rounded-full bg-ink px-7 py-3 font-extrabold text-paper disabled:opacity-50"
+            >
+              Play {choice.count} · {describe(setup, choice)} →
+            </button>
+          )}
           <button
             type="button"
             disabled={loading || !fresh || (c?.pool ?? 0) < MIN_CLUES}
@@ -200,10 +231,24 @@ export function Menu({
                 : `${c!.pool} ${plural(setup)} in this mix`}
           </span>
         </div>
-        <p className="mt-3 font-mono text-[11px] text-ink-soft">
-          Choices in one row are alternatives (Football or Tennis); rows combine (Football and Europe). Numbers show how many each choice
-          would give. Play with friends opens a live room with the same mix; have a room code? <Link href="/guess/room" className="underline">Join it here</Link>.
-        </p>
+        {setup.themes ? (
+          <p className="mt-3 font-mono text-[11px] text-ink-soft">
+            Pick several categories to mix them. Play with friends opens a live room with the same mix; have a room code?{" "}
+            <Link href="/guess/room" className="underline">
+              Join it here
+            </Link>
+            .
+          </p>
+        ) : (
+          <p className="mt-3 font-mono text-[11px] text-ink-soft">
+            Choices in one row are alternatives (Football or Tennis); rows combine (Football and Europe). Numbers show how many each choice would give. Play
+            with friends opens a live room with the same mix; have a room code?{" "}
+            <Link href="/guess/room" className="underline">
+              Join it here
+            </Link>
+            .
+          </p>
+        )}
       </section>
     </div>
   );
@@ -261,34 +306,5 @@ function BigFacet({
         )
       )}
     </>
-  );
-}
-
-function FilterRow({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
-  return (
-    <div className="mt-4">
-      <p className="font-display text-sm">
-        {label}
-        {hint && <span className="ml-2 font-mono text-[10px] font-bold text-ink-soft">{hint}</span>}
-      </p>
-      <div className="mt-1.5 flex flex-wrap gap-2">{children}</div>
-    </div>
-  );
-}
-
-function Chip({ on, n, title, onClick, children }: { on: boolean; n?: number; title?: string; onClick: () => void; children: React.ReactNode }) {
-  const empty = n === 0 && !on;
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={empty}
-      aria-pressed={on}
-      title={empty ? "None with your other filters" : title}
-      className={`brut-sm press rounded-full px-3.5 py-1.5 text-sm font-extrabold disabled:cursor-not-allowed disabled:opacity-40 ${on ? "bg-ink text-paper" : "bg-paper"}`}
-    >
-      {children}
-      {n !== undefined && <span className="ml-1.5 font-mono text-[10px] opacity-70">{n}</span>}
-    </button>
   );
 }

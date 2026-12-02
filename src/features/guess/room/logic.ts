@@ -14,7 +14,7 @@
 
 import { judge, type Named } from "../../../lib/guess/judge.ts";
 import { SECONDS } from "../../../lib/guess/scoring.ts";
-import type { Revealed } from "../logic.ts";
+import type { Focus, Revealed } from "../logic.ts";
 
 export const ROOM = {
   maxPlayers: 8,
@@ -359,7 +359,7 @@ export type RoomView = {
   choices: number[];
   players: PublicPlayer[];
   /** The photo in play: its image only (a ladder's photo keys, in order), and when it starts and ends on every screen. */
-  photo: { index: number; image: string; steps?: string[]; at: number; ends: number } | null;
+  photo: { index: number; image: string; steps?: string[]; focus?: Focus; at: number; ends: number } | null;
   /** Players who have answered the current photo correctly (during the short judging window). */
   solved: string[];
   /** The photo just played, with its name, while it's revealed. */
@@ -390,7 +390,10 @@ export function view(room: Room): RoomView {
     settings: room.settings,
     choices: photoChoices(room.clues.length),
     players: room.players.map(({ id, name, score, connected }) => ({ id, name, score, connected })),
-    photo: inPlay && clue ? { index: room.index, image: clue.image, steps: clue.steps?.map((s) => s.image), at: room.at, ends: room.at + clueMsOf(room) } : null,
+    photo:
+      inPlay && clue
+        ? { index: room.index, image: clue.image, steps: clue.steps?.map((s) => s.image), ...(clue.focus ? { focus: clue.focus } : {}), at: room.at, ends: room.at + clueMsOf(room) }
+        : null,
     solved: room.phase === "judging" ? room.correct.map((c) => c.id) : [],
     last: room.phase === "reveal" || room.phase === "over" ? (history[history.length - 1] ?? null) : null,
     preload: upcoming?.image ?? null,

@@ -9,7 +9,7 @@ import { Toast, useToast } from "@/components/games/toast";
 import { readJSON, writeJSON } from "@/lib/storage";
 import { useHydrated } from "@/lib/use-hydrated";
 import { LadderStrip } from "../components/ladder";
-import { clockFor, revealFrame, stepAt } from "../logic";
+import { clockFor, focusOrigin, revealFrame, stepAt } from "../logic";
 import { clueUrl } from "../media";
 import { SETUPS, plural, type GuessSetup, type GuessSlug } from "../setups";
 import { ROOM, roomHref, type PastPhoto, type PublicPlayer, type Reply, type RoomView } from "./logic";
@@ -406,7 +406,7 @@ function Play({
   const index = photo?.index ?? room.played - 1;
   const seconds = Math.max(0, elapsed) / 1000;
   const left = Math.max(0, clock - seconds);
-  const frame = last ? { blur: 0, zoom: 1, visible: true } : revealFrame(setup.clue.reveal, seconds, clock);
+  const frame = last ? { blur: 0, zoom: 1, visible: true } : revealFrame(setup.clue.reveal, seconds, clock, setup.clue.zoom);
   // A photo ladder: the newest photo shows large unless one in the strip was tapped.
   const steps = photo?.steps ?? last?.steps?.map((p) => p.image) ?? [];
   const step = ladder ? (last ? steps.length : Math.min(steps.length || 1, stepAt(ladder, seconds))) : 0;
@@ -443,12 +443,12 @@ function Play({
                 alt={last ? plain(last.name) : `Mystery ${setup.clue.noun}`}
                 draggable={false}
                 onLoad={() => setLoaded(true)}
-                className={`size-full object-cover select-none ${ladder ? "object-center" : "object-top"}`}
+                className={`size-full object-cover select-none ${ladder || setup.clue.reveal === "zoom" ? "object-center" : "object-top"}`}
                 style={{
                   filter: `blur(${frame.blur}px)`,
                   transform: `scale(${frame.zoom})`,
                   opacity: last || (visible && frame.visible) ? 1 : 0,
-                  transformOrigin: "50% 28%",
+                  transformOrigin: setup.clue.reveal === "zoom" ? focusOrigin(photo?.focus) : "50% 28%",
                   transition: last ? "filter 0.4s, transform 0.5s" : "filter 0.12s linear, transform 0.12s linear",
                 }}
               />

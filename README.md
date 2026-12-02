@@ -36,6 +36,7 @@ npm run dev      # start the dev server at http://localhost:3000
 | `npm run faces`     | Builds the people photo set for Guess the Celebrity and Guess the Athlete (see below) |
 | `npm run faces:upload` | Copies new people and country photos to Cloudflare R2 |
 | `npm run countries` | Builds the Guess the Country photo set (see below)   |
+| `npm run objects` | Builds the Guess the Object photo set (see below)   |
 
 ## People photos (Guess the Celebrity, Athlete and YouTuber)
 
@@ -124,6 +125,29 @@ shows the continent with the last photo.
 
 Commons rate-limits cloud machines, so run it on your own computer.
 
+## Object photos (Guess the Object)
+
+Each photo starts 4.5× zoomed in on its most detailed patch and pulls back in
+four steps over 20 seconds (or sooner with "Zoom out"); the closer the view you
+answer on, the more it scores (250, 190, 140, 100). The 1,275 objects live in
+`src/features/object/objects.ts` with their other names, in 36 categories and 6
+themes (`categories.ts`). Easy plays everyday things, Hard odd ones, Normal both.
+
+1. `npm run objects` (or `npm run objects -- kitchen tools` for some categories,
+   `-- --limit 20` for a few, `-- --dry-run` to preview, `-- --titles` to check
+   every Wikipedia title) finds 3 photos per object from its Wikipedia article,
+   Wikidata item and Commons category. Only freely licensed files at least 600px
+   on the short side are kept, with their credit, after the automatic checks and
+   a "no person as the subject" check. Photos go to `public/objects/` (not
+   committed) and their details to `src/features/object/photos.json`.
+   Re-running fills what's missing. A full run takes a few hours.
+2. Look through them at `/guess/review/objects` (development only): each photo
+   shows the close-up the round starts on. Reject anything that isn't clearly
+   the named thing.
+3. `npm run faces:upload` copies new object photos to R2 as well.
+
+Commons rate-limits cloud machines, so run it on your own computer.
+
 ## Games
 
 ### Word Guess — `/daily-games/word-guess`
@@ -143,6 +167,7 @@ Find the hidden five-letter word in six guesses. One shared puzzle per day (puzz
 | Guess | Guess the Athlete: filter by sport, league, club, position, decade | `/guess/athlete` | Daily Ten + free play |
 | Guess | Guess the YouTuber | `/guess/youtuber` | Daily Ten + free play |
 | Guess | Guess the Country: four photos per country, hardest first | `/guess/country` | Daily Ten + free play |
+| Guess | Guess the Object: one photo zooming out in four steps | `/guess/object` | Daily Ten + free play |
 | Daily Games | Word Guess | `/daily-games/word-guess` | Daily |
 | Daily Games | Sense Check — five perception tests | `/daily-games/sense-check` | Daily |
 | Music & TV | Guess the Song — progressive text clues | `/music-tv/guess-the-song` | Daily |
