@@ -6,26 +6,38 @@
 
 import { mulberry32 } from "../../lib/daily.ts";
 import { byLevel, facetCounts, matchesFilter, type FacetFilter, type Facets, type Level } from "../../lib/guess/filters.ts";
-import { ROUND } from "../../lib/guess/scoring.ts";
+import { ROUND, ROUND_CHOICES, SECONDS } from "../../lib/guess/scoring.ts";
 import type { FacetOption, GuessSetup } from "./setups.ts";
 
 export type { Level };
 
-/** What the player picked in free play: values per facet (OR within a facet, AND across) and a difficulty. */
-export type Choice = { facets: FacetFilter; level: Level };
+/**
+ * What the player picked in free play: values per facet (OR within a facet,
+ * AND across), a difficulty and the round's length. No filters at all is a
+ * random mix of the whole section.
+ */
+export type Choice = { facets: FacetFilter; level: Level; count: number };
 
 /** Wrong guesses allowed per clue. */
 export const MAX_GUESSES = 3;
 
 export type Credit = { artist: string; license: string; licenseUrl: string; source: string };
-/** What the browser gets while playing: no name, no credit (a photo's file name often contains the name). */
-export type Hidden = { id: string; image: string };
+/**
+ * What the browser gets while playing: no name, no credit (a photo's file
+ * name often contains the name). A photo-ladder clue (Guess the Country) also
+ * lists its photos in order, hardest first; `image` is the first of them.
+ */
+export type Hidden = { id: string; image: string; steps?: string[] };
+/** One photo of a ladder once the clue is over: its kind ("street", "food", "flag"…) and credit. */
+export type StepPhoto = { id: string; image: string; kind: string; credit: Credit };
 /** What the browser gets once a clue is over. `tag` is a short description such as "Singer · Korean". */
-export type Revealed = Hidden & { name: string; tag: string; credit: Credit };
+export type Revealed = Omit<Hidden, "steps"> & { name: string; tag: string; credit: Credit; steps?: StepPhoto[] };
 
-export const EVERYONE: Choice = { facets: {}, level: "normal" };
+export const EVERYONE: Choice = { facets: {}, level: "normal", count: ROUND };
 
-export const LEVELS: { id: Level; label: string; note: string }[] = [
+export type LevelSetup = { id: Level; label: string; note: string };
+
+export const LEVELS: LevelSetup[] = [
   { id: "easy", label: "Easy", note: "The easiest third of your mix" },
   { id: "normal", label: "Normal", note: "Everyone in your mix" },
   { id: "hard", label: "Hard", note: "The harder half of your mix" },
@@ -47,8 +59,9 @@ export function parseChoice(setup: GuessSetup, q: URLSearchParams): Choice {
     const values = [...new Set(raw.split(",").map(clean).filter(Boolean))].filter((v) => !allowed || allowed.includes(v)).slice(0, MAX_VALUES);
     if (values.length) facets[f.id] = values.sort();
   }
-  const level = LEVELS.find((l) => l.id === q.get("level"))?.id ?? "normal";
-  return { facets, level };
+  const level = levelsFor(setup).find((l) => l.id === q.get("level"))?.id ?? "normal";
+  const count = ROUND_CHOICES.find((n) => String(n) === q.get("n")) ?? ROUND;
+  return { facets, level, count };
 }
 
 /** The link form of a choice, in a fixed order so the same choice always gives the same text. */
@@ -59,6 +72,7 @@ export function choiceQuery(setup: GuessSetup, c: Choice): string {
     if (values?.length) q.set(f.id, [...values].sort().join(","));
   }
   if (c.level !== "normal") q.set("level", c.level);
+  if (c.count !== ROUND) q.set("n", String(c.count));
   return q.toString();
 }
 
@@ -68,7 +82,7 @@ export function choiceQuery(setup: GuessSetup, c: Choice): string {
  * inside "Football + Europe" once enough people play that mix.
  */
 export function nicheKey(setup: GuessSetup, c: Pick<Choice, "facets">): string {
-  const q = choiceQuery(setup, { facets: c.facets, level: "normal" });
+  const q = choiceQuery(setup, { facets: c.facets, level: "normal", count: ROUND });
   return q ? `${setup.slug}?${q}` : setup.slug;
 }
 
@@ -86,8 +100,8 @@ const labelOf = (setup: GuessSetup, facet: string, value: string) =>
 /** "Football + Tennis · Europe · Hard", or "Everyone". */
 export function describe(setup: GuessSetup, c: Choice): string {
   const parts = setup.facets.filter((f) => c.facets[f.id]?.length).map((f) => c.facets[f.id].map((v) => labelOf(setup, f.id, v)).join(" + "));
-  if (c.level !== "normal") parts.push(LEVELS.find((l) => l.id === c.level)!.label);
-  return parts.join(" · ") || "Everyone";
+  if (c.level !== "normal") parts.push(levelsFor(setup).find((l) => l.id === c.level)?.label ?? c.level);
+  return parts.join(" · ") || (setup.allLabel ?? "Everyone");
 }
 
 /** Clues matching the choice's filters, before difficulty. */
@@ -96,8 +110,18 @@ export const matching = <T extends Item>(items: T[], setup: GuessSetup, c: Pick<
   return items.filter((x) => matchesFilter(x.facets, filter));
 };
 
-/** The pool a round is drawn from. Difficulty is relative to the filtered pool (see byLevel). */
-export const poolFor = <T extends Item>(items: T[], setup: GuessSetup, c: Choice) => byLevel(matching(items, setup, c), c.level);
+/** The difficulty choices a section offers: its own (Guess the Country's tiers of countries) or the relative ones. */
+export const levelsFor = (setup: GuessSetup) => setup.levels ?? LEVELS;
+
+/**
+ * The pool a round is drawn from. Difficulty is relative to the filtered pool
+ * (see byLevel), unless the section sets fixed pools per level: Guess the
+ * Country's Normal is the best-known countries, its Hard every country.
+ */
+export const poolFor = <T extends Item>(items: T[], setup: GuessSetup, c: Choice) => {
+  const fixed = setup.levels?.find((l) => l.id === c.level);
+  return fixed ? matching(items, setup, c).filter((x) => matchesFilter(x.facets, fixed.filter)) : byLevel(matching(items, setup, c), c.level);
+};
 
 /** One clue per answer: an answer with several photos appears once, through its first. */
 const onePerAnswer = <T extends Item>(items: T[]) => {
@@ -183,7 +207,8 @@ export function optionsFor(setup: GuessSetup, facet: string, counts: Record<stri
  */
 export type Challenge = { ids: string[]; score: number | null };
 
-const CLUE_ID = /^[A-Za-z0-9_-]{1,48}$/;
+/** A clue id: a photo's id, or a ladder's photo ids joined by "_" (see ladderId). */
+const CLUE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 export function challengeQuery(setup: GuessSetup, c: Choice, ch: Challenge): string {
   const q = new URLSearchParams(choiceQuery(setup, c));
@@ -195,10 +220,75 @@ export function challengeQuery(setup: GuessSetup, c: Choice, ch: Challenge): str
 export function parseChallenge(q: URLSearchParams): Challenge | null {
   const raw = q.get("vs");
   if (!raw) return null;
-  const ids = [...new Set(raw.split("."))].filter((id) => CLUE_ID.test(id)).slice(0, ROUND);
+  const ids = [...new Set(raw.split("."))].filter((id) => CLUE_ID.test(id)).slice(0, Math.max(...ROUND_CHOICES));
   if (!ids.length) return null;
   const beat = Number(q.get("beat"));
   return { ids, score: q.has("beat") && Number.isInteger(beat) && beat >= 0 && beat <= 100_000 ? beat : null };
+}
+
+/* ---------- Photo ladders (Guess the Country) ---------- */
+
+/**
+ * A ladder is one answer shown through several photos, hardest first: say a
+ * street scene, a dish, a landmark, then the flag. A new photo joins every
+ * few seconds, and answering on an earlier photo scores more.
+ */
+export type LadderSetup = {
+  /** Photo kinds that can fill each step, hardest step first. */
+  steps: string[][];
+  /** Seconds each photo is on screen before the next joins. */
+  stepSeconds: number;
+};
+
+/** A photo the ladder builder can pick from. */
+export type LadderPhoto = { id: string; answerId: string; kind: string };
+
+/** Photo ids are hex hashes, so "_" safely joins them into one clue id. */
+export const ladderId = (photos: { id: string }[]) => photos.map((p) => p.id).join("_");
+export const ladderPhotoIds = (id: string) => id.split("_").filter(Boolean);
+
+/** Seconds on the clock for a clue in this section. */
+export const clockFor = (setup: GuessSetup) => (setup.clue.ladder ? setup.clue.ladder.steps.length * setup.clue.ladder.stepSeconds : SECONDS);
+
+/** The ladder photo (1, 2…) on screen `seconds` into a clue. */
+export const stepAt = (ladder: LadderSetup, seconds: number) => Math.min(ladder.steps.length, Math.max(1, Math.floor(Math.max(0, seconds) / ladder.stepSeconds) + 1));
+
+/**
+ * Picks one photo per step for one answer. Each step takes a random photo of
+ * its kinds, preferring photos not in `seen`; a step with none left borrows
+ * from the steps around it (harder kinds first), so a country with fewer
+ * photos still gets a full ladder. The last step must be one of its own
+ * kinds (a flag or map), since it's the one most players need. Returns
+ * fewer photos than steps only when the answer has too few.
+ */
+export function buildLadder<T extends LadderPhoto>(photos: T[], ladder: LadderSetup, rand: () => number, seen: ReadonlySet<string> = new Set()): T[] {
+  const sorted = [...photos].sort((a, b) => a.id.localeCompare(b.id));
+  const used = new Set<string>();
+  const take = (kinds: string[]) => {
+    const fits = sorted.filter((p) => !used.has(p.id) && kinds.includes(p.kind));
+    const fresh = fits.filter((p) => !seen.has(p.id));
+    const from = fresh.length ? fresh : fits;
+    if (!from.length) return null;
+    const p = from[Math.floor(rand() * from.length)];
+    used.add(p.id);
+    return p;
+  };
+  const last = ladder.steps.length - 1;
+  const out: (T | null)[] = ladder.steps.map(() => null);
+  // The last step first, so an earlier step can't borrow the only flag.
+  out[last] = take(ladder.steps[last]);
+  for (let i = 0; i < last; i++) out[i] = take(ladder.steps[i]);
+  // Empty steps borrow: from the nearest steps, harder side first.
+  for (let i = 0; i < last; i++) {
+    if (out[i]) continue;
+    for (let d = 1; d <= last && !out[i]; d++) {
+      for (const j of [i - d, i + d]) {
+        if (j < 0 || j > last || out[i]) continue;
+        out[i] = take(ladder.steps[j]);
+      }
+    }
+  }
+  return out.filter((p): p is T => p !== null);
 }
 
 /* ---------- Revealing a photo ---------- */
@@ -209,9 +299,10 @@ export function parseChallenge(q: URLSearchParams): Challenge | null {
  *   blur       the whole photo, sharpening from blurred to clear in ~6s
  *   instant    sharp from the start: pure recognition and typing speed
  *   flash      shown in flashes that get longer (0.3s, 0.6s, 1.2s, 2.4s), then stays
+ *   ladder     several photos of the answer, one joining every few seconds (see LadderSetup)
  * Every player sees the same frame at the same second, so a synced room can use any of them.
  */
-export type RevealKind = "blur-zoom" | "blur" | "instant" | "flash";
+export type RevealKind = "blur-zoom" | "blur" | "instant" | "flash" | "ladder";
 
 const FLASHES: [hiddenFor: number, shownFor: number][] = [
   [0.6, 0.3],
@@ -223,7 +314,8 @@ const FLASHES: [hiddenFor: number, shownFor: number][] = [
 
 /** The photo's look `seconds` into a clue: blur in px, zoom factor, and whether it shows at all. */
 export function revealFrame(kind: RevealKind, seconds: number, clock: number): { blur: number; zoom: number; visible: boolean } {
-  if (kind === "instant") return { blur: 0, zoom: 1, visible: true };
+  // A ladder shows each photo sharp; the photos themselves are the clues.
+  if (kind === "instant" || kind === "ladder") return { blur: 0, zoom: 1, visible: true };
   if (kind === "flash") {
     let t = seconds;
     for (const [hidden, shown] of FLASHES) {

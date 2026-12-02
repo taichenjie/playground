@@ -6,12 +6,12 @@ import { useEffect, useRef, useState } from "react";
 import { burst } from "@/components/motion/burst";
 import { GameHeader } from "@/components/games/game-header";
 import { Toast, useToast } from "@/components/games/toast";
-import { SECONDS } from "@/lib/guess/scoring";
 import { readJSON, writeJSON } from "@/lib/storage";
 import { useHydrated } from "@/lib/use-hydrated";
-import { revealFrame } from "../logic";
+import { LadderStrip } from "../components/ladder";
+import { clockFor, revealFrame, stepAt } from "../logic";
 import { clueUrl } from "../media";
-import { SETUPS, type GuessSetup, type GuessSlug } from "../setups";
+import { SETUPS, plural, type GuessSetup, type GuessSlug } from "../setups";
 import { ROOM, roomHref, type PastPhoto, type PublicPlayer, type Reply, type RoomView } from "./logic";
 import { NAME_KEY, useRoom } from "./use-room";
 
@@ -238,8 +238,10 @@ function Lobby({
       <section className="brut rounded-[28px] bg-paper p-6 sm:p-8">
         <h2 className="wide text-2xl font-black uppercase">Rules</h2>
         <p className="mt-2 max-w-2xl text-sm font-medium">
-          Everyone sees the same {setup.clue.noun} at the same moment. The first correct answer gets the point. First to {target} wins; if the {photos}{" "}
-          {setup.clue.noun}s run out, the highest score wins and a tie goes to sudden death. Small typos are forgiven; after a wrong guess there’s a 1-second pause.
+          Everyone sees the same {setup.clue.ladder ? "photos" : setup.clue.noun} at the same moment
+          {setup.clue.ladder ? `, a new photo of the ${setup.clue.noun} every ${setup.clue.ladder.stepSeconds} seconds` : ""}. The first correct answer gets the
+          point. First to {target} wins; if the {photos} {plural(setup)} run out, the highest score wins and a tie goes to sudden death. Small typos are
+          forgiven; after a wrong guess there’s a 1-second pause.
         </p>
         {host ? (
           <div className="mt-4 flex flex-col gap-4">
@@ -294,7 +296,7 @@ function Lobby({
           </div>
         ) : (
           <p className="mt-4 font-mono text-sm font-bold">
-            {photos} {setup.clue.noun}s · first to {target} · waiting for {hostName} to start…
+            {photos} {plural(setup)} · first to {target} · waiting for {hostName} to start…
           </p>
         )}
       </section>
@@ -348,6 +350,10 @@ function Play({
   const last = room.phase === "reveal" ? room.last : null;
   const [now, setNow] = useState(serverNow);
   const [loaded, setLoaded] = useState(false);
+  const clock = clockFor(setup);
+  const ladder = setup.clue.ladder;
+  /** A ladder photo tapped to look at again (`at`: the step it was tapped during, -1 once revealed). */
+  const [viewing, setViewing] = useState<{ at: number; i: number } | null>(null);
   const [guess, setGuess] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
   /** When the photo first showed on this screen (performance.now), for this player's own answer times. */
@@ -370,10 +376,14 @@ function Play({
     inputRef.current?.focus({ preventScroll: true });
   }, [visible, startsAt, serverNow]);
 
-  // The next photo downloads during the pause before it.
+  // The next photo downloads during the pause before it; a ladder's later photos while its first is on screen.
   useEffect(() => {
     if (room.preload) new Image().src = clueUrl(room.preload);
   }, [room.preload]);
+  const ladderKeys = photo?.steps?.join(",");
+  useEffect(() => {
+    for (const key of ladderKeys?.split(",") ?? []) new Image().src = clueUrl(key);
+  }, [ladderKeys]);
 
   const got = feedback?.t === "correct";
   useEffect(() => {
@@ -395,8 +405,14 @@ function Play({
   const image = photo?.image ?? last?.image;
   const index = photo?.index ?? room.played - 1;
   const seconds = Math.max(0, elapsed) / 1000;
-  const left = Math.max(0, SECONDS - seconds);
-  const frame = last ? { blur: 0, zoom: 1, visible: true } : revealFrame(setup.clue.reveal, seconds, SECONDS);
+  const left = Math.max(0, clock - seconds);
+  const frame = last ? { blur: 0, zoom: 1, visible: true } : revealFrame(setup.clue.reveal, seconds, clock);
+  // A photo ladder: the newest photo shows large unless one in the strip was tapped.
+  const steps = photo?.steps ?? last?.steps?.map((p) => p.image) ?? [];
+  const step = ladder ? (last ? steps.length : Math.min(steps.length || 1, stepAt(ladder, seconds))) : 0;
+  const viewIdx = !ladder ? 0 : viewing && viewing.at === (last ? -1 : step) ? viewing.i : last ? 0 : step - 1;
+  const shownImage = ladder ? (steps[viewIdx] ?? image) : image;
+  const credited = last && ladder && last.steps?.[viewIdx] ? { ...last, credit: last.steps[viewIdx].credit } : last;
   const countdown = photo && elapsed < 0 ? Math.ceil(-elapsed / 1000) : 0;
   const nameOf = (id: string) => room.players.find((p) => p.id === id)?.name ?? "Someone";
   const solvedByOthers = room.solved.filter((id) => id !== you);
@@ -423,11 +439,11 @@ function Play({
             {image && (
               // eslint-disable-next-line @next/next/no-img-element
               <img
-                src={clueUrl(image)}
+                src={clueUrl(shownImage!)}
                 alt={last ? plain(last.name) : `Mystery ${setup.clue.noun}`}
                 draggable={false}
                 onLoad={() => setLoaded(true)}
-                className="size-full object-cover object-top select-none"
+                className={`size-full object-cover select-none ${ladder ? "object-center" : "object-top"}`}
                 style={{
                   filter: `blur(${frame.blur}px)`,
                   transform: `scale(${frame.zoom})`,
@@ -459,7 +475,7 @@ function Play({
                   stroke={left < 4 ? "#ff5a3c" : "#a78bfa"}
                   strokeWidth="4"
                   strokeLinecap="round"
-                  strokeDasharray={`${(left / SECONDS) * 94.2} 94.2`}
+                  strokeDasharray={`${(left / clock) * 94.2} 94.2`}
                   transform="rotate(-90 20 20)"
                 />
                 <text x="20" y="21" textAnchor="middle" dominantBaseline="middle" fill="#f3ede2" fontSize="12" fontWeight="800" fontFamily="var(--font-bungee)">
@@ -481,7 +497,18 @@ function Play({
               )}
             </AnimatePresence>
           </motion.div>
-          {last && <Credit photo={last} />}
+          {ladder && steps.length > 0 && (visible || last) && (
+            <LadderStrip
+              images={steps}
+              slots={steps.length}
+              step={step}
+              viewing={viewIdx}
+              onView={(i) => setViewing({ at: last ? -1 : step, i })}
+              secondsToNext={!last && step < steps.length ? step * ladder.stepSeconds - seconds : null}
+              revealed={last?.steps}
+            />
+          )}
+          {credited && <Credit photo={credited} />}
         </div>
 
         <div className="relative flex flex-col gap-3">
@@ -602,12 +629,16 @@ function Over({ room, you, setup }: { room: RoomView; you: string; setup: GuessS
       </section>
 
       <section className="brut rounded-[28px] bg-paper p-6 sm:p-8">
-        <h2 className="wide text-2xl font-black uppercase">The {setup.clue.noun}s</h2>
+        <h2 className="wide text-2xl font-black uppercase">The {plural(setup)}</h2>
         <ul className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
           {room.history.map((h) => (
             <li key={h.id} className="flex flex-col gap-1">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={clueUrl(h.image)} alt={plain(h.name)} className="brut-sm aspect-square w-full rounded-2xl object-cover object-top" />
+              <img
+                src={clueUrl(h.steps?.at(-1)?.image ?? h.image)}
+                alt={plain(h.name)}
+                className={`brut-sm aspect-square w-full rounded-2xl object-cover ${h.steps ? "object-center" : "object-top"}`}
+              />
               <span className="text-sm leading-tight font-extrabold">{plain(h.name)}</span>
               <span className="font-mono text-[11px] font-bold text-ink-soft">
                 {h.winners.length ? h.winners.map((w) => `${w.id === you ? "You" : nameOf(w.id)} ${secs(w.ms)}`).join(" · ") : "Nobody"}

@@ -175,6 +175,8 @@ export type ClueRow = {
   fame: number;
   rating: number;
   plays: number;
+  /** What the photo shows, where a section sorts its photos ("street", "flag"…); "photo" otherwise. */
+  kind: string;
   media: string;
   credit: unknown;
   facets: Facets;
@@ -199,7 +201,7 @@ export function queryClues(db: Db, section: string, filter: FacetFilter = {}): C
   const f = filterSql(filter);
   const rows = db
     .prepare(
-      `SELECT c.id AS clueId, c.answer_id AS answerId, a.name, a.aliases, a.fame, c.rating, c.plays, c.media, c.credit
+      `SELECT c.id AS clueId, c.answer_id AS answerId, a.name, a.aliases, a.fame, c.rating, c.plays, c.kind, c.media, c.credit
        FROM clues c JOIN answers a ON a.id = c.answer_id
        WHERE a.section = ? AND ${PLAYABLE_SQL}${f.sql}
        ORDER BY c.id`,
@@ -245,7 +247,7 @@ export function countByFacet(db: Db, section: string, filter: FacetFilter, facet
 export function getClue(db: Db, clueId: string): ClueRow | null {
   const r = db
     .prepare(
-      `SELECT c.id AS clueId, c.answer_id AS answerId, a.name, a.aliases, a.fame, c.rating, c.plays, c.media, c.credit
+      `SELECT c.id AS clueId, c.answer_id AS answerId, a.name, a.aliases, a.fame, c.rating, c.plays, c.kind, c.media, c.credit
        FROM clues c JOIN answers a ON a.id = c.answer_id WHERE c.id = ?`,
     )
     .get(clueId) as (Omit<ClueRow, "aliases" | "credit" | "facets"> & { aliases: string; credit: string }) | undefined;

@@ -2,13 +2,33 @@ import "server-only";
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { puzzleNumberFor } from "@/lib/daily";
+import { mulberry32 } from "@/lib/daily";
 import { getClue, namesIn, nicheRatings, openDb, queryClues, recordPlay, reportClue, type ClueRow, type Db } from "@/lib/guess/db";
 import { initials, judge, type Named } from "@/lib/guess/judge";
 import { contextualRating } from "@/lib/guess/rating";
 import { SECONDS } from "@/lib/guess/scoring";
+import allCountryPhotos from "@/features/country/photos.json";
+import { syncCountries, type CountryPhoto } from "@/features/country/library";
 import allFaces from "@/features/whos-that/faces.json";
 import { clueIdFor, facetsOf, syncFaces, type StoredFace } from "@/features/whos-that/library";
-import { dailyRound, menuCounts, nicheKey, parseChoice, pickRound, poolFor, type Challenge, type Choice, type Hidden, type Item, type Revealed } from "./logic";
+import {
+  buildLadder,
+  dailyRound,
+  hash,
+  ladderId,
+  ladderPhotoIds,
+  menuCounts,
+  nicheKey,
+  parseChoice,
+  pickRound,
+  poolFor,
+  type Challenge,
+  type Choice,
+  type Hidden,
+  type Item,
+  type LadderSetup,
+  type Revealed,
+} from "./logic";
 import { ROOM, type RoomClue } from "./room/logic";
 import type { GuessSetup } from "./setups";
 
@@ -38,16 +58,30 @@ export function storedFaces(): StoredFace[] {
   return cache.faces;
 }
 
-/** The Guess database, synced with faces.json. Also used by the dev-only review endpoint. */
+const COUNTRY_FILE = join(process.cwd(), "src", "features", "country", "photos.json");
+let countryCache: { mtime: number; photos: CountryPhoto[] } | null = null;
+
+/** Guess the Country's photo list: bundled in production, read from disk while developing. */
+export function countryPhotos(): CountryPhoto[] {
+  if (!dev) return allCountryPhotos as unknown as CountryPhoto[];
+  const mtime = statSync(COUNTRY_FILE).mtimeMs;
+  if (countryCache?.mtime !== mtime) countryCache = { mtime, photos: JSON.parse(readFileSync(COUNTRY_FILE, "utf8")) };
+  return countryCache.photos;
+}
+
+/** The Guess database, synced with faces.json and the country photos. Also used by the dev-only review endpoint. */
 export function libraryDb(): Db {
   g.__guessDb ??= openDb(DB_PATH);
-  // Picks up new faces and review decisions whenever faces.json changes.
+  // Picks up new photos and review decisions whenever the lists change.
   syncFaces(g.__guessDb, storedFaces());
+  syncCountries(g.__guessDb, countryPhotos());
   return g.__guessDb;
 }
 const db = () => libraryDb();
 
 type PlayItem = Item & { image: string };
+/** A ladder section's answer: its playable photos, to build ladders from. */
+type LadderItem = Item & { photos: { id: string; answerId: string; kind: string; image: string; rating: number }[] };
 
 /**
  * Clues that can be played in a section, with their difficulty for this
@@ -68,49 +102,141 @@ function playable(setup: GuessSetup, niche: string): PlayItem[] {
 
 const hide = (x: PlayItem): Hidden => ({ id: x.id, image: x.image });
 
+/**
+ * A ladder section's answers, one item each, with their playable photos. An
+ * answer plays once it can fill a ladder of at least three photos ending in
+ * a step-4 kind (flag, map or banknote). Its difficulty is the average of
+ * its photos' ratings for this niche.
+ */
+function ladderPlayable(setup: GuessSetup, ladder: LadderSetup, niche: string): LadderItem[] {
+  const rows = queryClues(db(), setup.library, setup.base);
+  const local = nicheRatings(db(), niche);
+  const byAnswer = new Map<string, LadderItem>();
+  for (const r of rows) {
+    const item = byAnswer.get(r.answerId) ?? { id: r.answerId, answerId: r.answerId, facets: r.facets, rating: 0, photos: [] };
+    item.photos.push({ id: r.clueId, answerId: r.answerId, kind: r.kind, image: r.media, rating: contextualRating(r.rating, local.get(r.clueId)) });
+    byAnswer.set(r.answerId, item);
+  }
+  const finishers = ladder.steps[ladder.steps.length - 1];
+  return [...byAnswer.values()]
+    .filter((x) => x.photos.length >= 3 && x.photos.some((p) => finishers.includes(p.kind)))
+    .map((x) => ({ ...x, rating: x.photos.reduce((s, p) => s + p.rating, 0) / x.photos.length }));
+}
+
+/** A ladder as the browser gets it while playing: photo keys in order, no names. */
+function hideLadder(item: LadderItem, ladder: LadderSetup, rand: () => number, seen: ReadonlySet<string> = new Set()): Hidden | null {
+  const photos = buildLadder(item.photos, ladder, rand, seen);
+  if (photos.length < 3) return null;
+  return { id: ladderId(photos), image: photos[0].image, steps: photos.map((p) => p.image) };
+}
+
 /** The server's own puzzle number; clients may be a day either side because of time zones. */
 export const serverPuzzle = () => puzzleNumberFor(new Date());
 
-export const dailyClues = (setup: GuessSetup, day: number) => dailyRound(playable(setup, setup.slug), setup, day).map(hide);
+export function dailyClues(setup: GuessSetup, day: number): Hidden[] {
+  const ladder = setup.clue.ladder;
+  if (!ladder) return dailyRound(playable(setup, setup.slug), setup, day).map(hide);
+  // The same ten countries, and the same photos of each, for everyone today.
+  const rand = mulberry32(hash(`guess:${setup.slug}:daily-photos:${day}`));
+  return dailyRound(ladderPlayable(setup, ladder, setup.slug), setup, day).flatMap((x) => hideLadder(x, ladder, rand) ?? []);
+}
 
-/** A fresh free-play round, avoiding clues the player has seen recently where possible. */
+/** Recent ladders whose countries a new round avoids where it can: the last three rounds'. */
+const RECENT_LADDERS = 30;
+
+/** A fresh free-play round, avoiding clues (or, for a ladder, photos and recent answers) the player has seen where possible. */
 export function freeRound(setup: GuessSetup, choice: Choice, seen: string[]) {
-  const pool = poolFor(playable(setup, nicheKey(setup, choice)), setup, choice);
-  return { clues: pickRound(pool, setup, choice, Math.random, new Set(seen)).map(hide), pool: pool.length };
+  const ladder = setup.clue.ladder;
+  if (!ladder) {
+    const pool = poolFor(playable(setup, nicheKey(setup, choice)), setup, choice);
+    return { clues: pickRound(pool, setup, choice, Math.random, new Set(seen), choice.count).map(hide), pool: pool.length };
+  }
+  const items = ladderPlayable(setup, ladder, nicheKey(setup, choice));
+  const pool = poolFor(items, setup, choice);
+  const answerOf = new Map(items.flatMap((x) => x.photos.map((p) => [p.id, x.answerId] as const)));
+  const recent = new Set(seen.slice(-RECENT_LADDERS).flatMap((id) => ladderPhotoIds(id).flatMap((p) => answerOf.get(p) ?? [])));
+  const seenPhotos = new Set(seen.flatMap(ladderPhotoIds));
+  const clues = pickRound(pool, setup, choice, Math.random, recent, choice.count).flatMap((x) => hideLadder(x, ladder, Math.random, seenPhotos) ?? []);
+  return { clues, pool: pool.length };
 }
 
 /** The exact clues of a challenge link, in order, leaving out any no longer in play. */
 export function challengeRound(setup: GuessSetup, challenge: Challenge) {
+  if (setup.clue.ladder) return { clues: challenge.ids.flatMap((id) => ladderOf(setup, id)?.hidden ?? []) };
   const byId = new Map(playable(setup, setup.slug).map((x) => [x.id, x]));
   return { clues: challenge.ids.flatMap((id) => (byId.has(id) ? [hide(byId.get(id)!)] : [])) };
 }
 
 export const options = (setup: GuessSetup, q: URLSearchParams) => {
   const choice = parseChoice(setup, q);
-  return menuCounts(playable(setup, nicheKey(setup, choice)), setup, choice);
+  const niche = nicheKey(setup, choice);
+  return setup.clue.ladder ? menuCounts(ladderPlayable(setup, setup.clue.ladder, niche), setup, choice) : menuCounts(playable(setup, niche), setup, choice);
 };
 
 /* ---------- One clue ---------- */
 
-/** A clue of this section, or null (unknown, or from another section). */
+/**
+ * A ladder of this section from its id (its photo ids in order): every photo
+ * must exist, show the same answer and still be in play. A single photo id
+ * is a ladder of one, which is how a reported photo is looked up.
+ */
+function ladderOf(setup: GuessSetup, id: string): { rows: ClueRow[]; hidden: Hidden } | null {
+  const ids = ladderPhotoIds(id);
+  if (!ids.length || ids.length > 6) return null;
+  const rows = ids.map((x) => getClue(db(), x));
+  if (rows.some((r) => !r || r.answerId !== rows[0]!.answerId)) return null;
+  const ok = rows as ClueRow[];
+  const playableIds = new Set(queryClues(db(), setup.library, setup.base).map((r) => r.clueId));
+  if (!ok.every((r) => playableIds.has(r.clueId))) return null;
+  return { rows: ok, hidden: { id: ladderId(ok.map((r) => ({ id: r.clueId }))), image: ok[0].media, steps: ok.map((r) => r.media) } };
+}
+
+/** A clue of this section, or null (unknown, or from another section). For a ladder, its first photo's row. */
 function clue(setup: GuessSetup, clueId: string): ClueRow | null {
+  if (setup.clue.ladder) {
+    const rows = ladderPhotoIds(clueId).map((x) => getClue(db(), x));
+    const first = rows[0];
+    return first && rows.every((r) => r && r.answerId === first.answerId) && db().prepare("SELECT 1 FROM answers WHERE id = ? AND section = ?").get(first.answerId, setup.library) ? first : null;
+  }
   const row = getClue(db(), clueId);
   if (row) return Object.entries(setup.base).every(([k, v]) => v.some((value) => row.facets[k]?.includes(value))) ? row : null;
   // Developing without checked photos: unchecked faces stand in (see playable).
   if (!dev) return null;
   const f = storedFaces().find((x) => clueIdFor(x.image) === clueId);
-  return f ? { clueId, answerId: f.id, name: f.name, aliases: f.aliases, fame: f.fame, rating: 1500, plays: 0, media: f.image, credit: f.credit, facets: facetsOf(f) } : null;
+  return f ? { clueId, answerId: f.id, name: f.name, aliases: f.aliases, fame: f.fame, rating: 1500, plays: 0, kind: "photo", media: f.image, credit: f.credit, facets: facetsOf(f) } : null;
 }
 
-const revealed = (setup: GuessSetup, r: ClueRow): Revealed => ({
-  id: r.clueId,
-  image: r.media,
-  name: r.name,
-  tag: setup.tag(r.facets),
-  credit: r.credit as Revealed["credit"],
-});
+/** A clue's answer and credits. A ladder's id brings all its photos, each with its own credit. */
+function revealed(setup: GuessSetup, r: ClueRow, id = r.clueId): Revealed {
+  const out: Revealed = { id, image: r.media, name: r.name, tag: setup.tag(r.facets), credit: r.credit as Revealed["credit"] };
+  if (!setup.clue.ladder) return out;
+  const steps = ladderPhotoIds(id).flatMap((x) => {
+    const p = getClue(db(), x);
+    return p ? [{ id: p.clueId, image: p.media, kind: p.kind, credit: p.credit as Revealed["credit"] }] : [];
+  });
+  return { ...out, steps };
+}
 
-type PlayInfo = { seconds: number; hint: boolean; niche: string };
+/** `step`: for a ladder, the photo on screen when the clue ended (1 = the first). */
+type PlayInfo = { seconds: number; hint: boolean; niche: string; step?: number };
+
+/**
+ * Records how a clue went. For a ladder, every photo shown counts: the
+ * photos before the one that cracked it count as misses, that one as a
+ * correct answer (timed from when it appeared), so each photo learns how
+ * revealing it is. On a miss every photo shown counts as missed.
+ */
+function record(setup: GuessSetup, clueId: string, correct: boolean, play: PlayInfo) {
+  const ladder = setup.clue.ladder;
+  if (!ladder) return recordPlay(db(), clueId, { correct, seconds: play.seconds, hint: play.hint }, SECONDS, play.niche);
+  const ids = ladderPhotoIds(clueId);
+  const step = Math.min(ids.length, Math.max(1, Math.round(Number(play.step) || 1)));
+  ids.slice(0, step).forEach((id, i) => {
+    const last = i === step - 1;
+    const seconds = last ? Math.max(0, play.seconds - i * ladder.stepSeconds) : ladder.stepSeconds;
+    recordPlay(db(), id, { correct: correct && last, seconds, hint: play.hint }, ladder.stepSeconds, play.niche);
+  });
+}
 
 /** Checks a typed answer; a correct one counts as a play for the clue's ratings (overall and in its niche). */
 export function guess(setup: GuessSetup, clueId: string, typed: string, play: PlayInfo) {
@@ -118,8 +244,8 @@ export function guess(setup: GuessSetup, clueId: string, typed: string, play: Pl
   if (!r) return null;
   const verdict = judge(typed.slice(0, 80), { id: r.answerId, name: r.name, aliases: r.aliases }, namesIn(db(), setup.library));
   if (!verdict.correct) return verdict;
-  recordPlay(db(), clueId, { correct: true, seconds: play.seconds, hint: play.hint }, SECONDS, play.niche);
-  return { ...verdict, clue: revealed(setup, r) };
+  record(setup, clueId, true, play);
+  return { ...verdict, clue: revealed(setup, r, clueId) };
 }
 
 /** The hint: the answer's tag (sport, role…) and initials. */
@@ -132,13 +258,13 @@ export function hint(setup: GuessSetup, clueId: string) {
 export function reveal(setup: GuessSetup, clueId: string, missed: boolean, play: PlayInfo) {
   const r = clue(setup, clueId);
   if (!r) return null;
-  if (missed) recordPlay(db(), clueId, { correct: false, seconds: play.seconds, hint: play.hint }, SECONDS, play.niche);
-  return { clue: revealed(setup, r) };
+  if (missed) record(setup, clueId, false, play);
+  return { clue: revealed(setup, r, clueId) };
 }
 
-/** A player flagged the photo as wrong or unusable; enough reports take it out of play. */
+/** A player flagged the photo as wrong or unusable; enough reports take it out of play. For a ladder, report one photo by its own id. */
 export function report(setup: GuessSetup, clueId: string) {
-  if (!clue(setup, clueId)) return null;
+  if (!clue(setup, clueId) || ladderPhotoIds(clueId).length !== 1) return null;
   reportClue(db(), clueId);
   return { ok: true };
 }
@@ -155,11 +281,16 @@ export const nicheFor = (setup: GuessSetup, query: unknown) => nicheKey(setup, p
  * names so a typo isn't forgiven when it's as close to someone else.
  */
 export function roomRound(setup: GuessSetup, choice: Choice): { clues: RoomClue[]; names: Named[] } {
-  const pool = poolFor(playable(setup, nicheKey(setup, choice)), setup, choice);
   const count = Math.max(...ROOM.photoChoices) + ROOM.spares;
-  const clues = pickRound(pool, setup, choice, Math.random, new Set(), count).flatMap((x) => {
-    const r = clue(setup, x.id);
-    return r ? [{ ...revealed(setup, r), answerId: r.answerId, aliases: r.aliases }] : [];
+  const ladder = setup.clue.ladder;
+  const picked = ladder
+    ? pickRound(poolFor(ladderPlayable(setup, ladder, nicheKey(setup, choice)), setup, choice), setup, choice, Math.random, new Set(), count).flatMap(
+        (x) => hideLadder(x, ladder, Math.random)?.id ?? [],
+      )
+    : pickRound(poolFor(playable(setup, nicheKey(setup, choice)), setup, choice), setup, choice, Math.random, new Set(), count).map((x) => x.id);
+  const clues = picked.flatMap((id) => {
+    const r = clue(setup, id);
+    return r ? [{ ...revealed(setup, r, id), answerId: r.answerId, aliases: r.aliases }] : [];
   });
   return { clues, names: namesIn(db(), setup.library) };
 }

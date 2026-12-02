@@ -3,8 +3,8 @@
 import { CountUp } from "@/components/motion/count-up";
 import { GameHeader } from "@/components/games/game-header";
 import { Toast, shareResult, useToast } from "@/components/games/toast";
-import { MAX_SCORE, MISSED, SECONDS, TIERS, pointsFor, rankFor, summarize, tile } from "@/lib/guess/scoring";
-import { MAX_GUESSES, challengeQuery, describe, parseChoice } from "../logic";
+import { MISSED, ROUND, maxScore, pointsFor, rankFor, summarize, tiersFor, tile } from "@/lib/guess/scoring";
+import { MAX_GUESSES, challengeQuery, clockFor, describe, parseChoice } from "../logic";
 import { clueUrl } from "../media";
 import type { GuessSetup } from "../setups";
 import { TierBadge } from "./badges";
@@ -30,6 +30,8 @@ export function Results({
 }) {
   const { toast, show } = useToast();
   const sum = summarize(result.answers);
+  // Titles are set for a round of ten; a 5 or 20 is scaled to match.
+  const rank = rankFor(Math.round((sum.score * ROUND) / Math.max(1, result.clues.length)), setup.ranks);
   const choice = parseChoice(setup, new URLSearchParams(result.query));
   const what = result.mode === "daily" ? `Daily #${puzzle}` : `${result.mode === "challenge" ? "Challenge" : "Free play"} · ${describe(setup, choice)}`;
   const origin = typeof window === "undefined" ? "" : window.location.origin;
@@ -38,19 +40,30 @@ export function Results({
 
   const share = async () => {
     const link = result.mode === "daily" ? sectionUrl : challengeUrl;
-    const text = `${setup.name} · ${what}\n${sum.score} pts · ${sum.right}/${result.answers.length} · ${rankFor(sum.score, setup.ranks)}\n${result.answers.map(tile).join("")}\n${link}`;
+    const text = `${setup.name} · ${what}\n${sum.score} pts · ${sum.right}/${result.answers.length} · ${rank}\n${result.answers.map(tile).join("")}\n${link}`;
     const msg = await shareResult(text);
     if (msg) show(msg);
   };
   const challenge = async () => {
-    const msg = await shareResult(`Can you beat ${sum.score} on my ${setup.name} ten? ${challengeUrl}`);
+    const msg = await shareResult(`Can you beat ${sum.score} on my ${setup.name} round? ${challengeUrl}`);
     if (msg) show(msg === "Copied to clipboard" ? "Challenge link copied" : msg);
   };
 
+  const ladder = !!setup.clue.ladder;
+  const clock = clockFor(setup);
+  const right = result.answers.filter((a) => a.correct);
+  const avgStep = right.length ? right.reduce((s, a) => s + (a.step ?? 1), 0) / right.length : null;
   const stats: [string, string][] = [
     ["Named", `${sum.right}/${result.answers.length}`],
-    ["Average", sum.average === null ? "—" : `${sum.average.toFixed(1)}s`],
-    ["Fastest", sum.fastest === null ? "—" : `${sum.fastest.toFixed(1)}s`],
+    ...((ladder
+      ? [
+          ["Average photo", avgStep === null ? "—" : avgStep.toFixed(1)],
+          ["On photo 1", `${right.filter((a) => a.step === 1).length}`],
+        ]
+      : [
+          ["Average", sum.average === null ? "—" : `${sum.average.toFixed(1)}s`],
+          ["Fastest", sum.fastest === null ? "—" : `${sum.fastest.toFixed(1)}s`],
+        ]) as [string, string][]),
     ["Best run", `${sum.bestRun} in a row`],
   ];
   const beat = result.mode === "challenge" && typeof result.beat === "number" ? result.beat : null;
@@ -66,9 +79,9 @@ export function Results({
         </p>
         <div className="mt-2 flex flex-wrap items-end gap-x-5 gap-y-1">
           <p className="wide text-5xl font-black uppercase sm:text-6xl">
-            <CountUp value={sum.score} duration={1} /> <span className="text-2xl">/ {MAX_SCORE}</span>
+            <CountUp value={sum.score} duration={1} /> <span className="text-2xl">/ {maxScore(result.clues.length)}</span>
           </p>
-          <p className="pb-2 font-display text-xl">{rankFor(sum.score, setup.ranks)}</p>
+          <p className="pb-2 font-display text-xl">{rank}</p>
         </div>
         {beat !== null && (
           <p className="brut-sm mt-3 w-fit rounded-2xl bg-paper px-4 py-2 font-display text-lg">
@@ -86,7 +99,7 @@ export function Results({
         </dl>
 
         <div className="mt-3 flex flex-wrap gap-1.5 rounded-2xl border-2 border-ink bg-paper p-2">
-          {[...TIERS, MISSED].map((t) => {
+          {[...tiersFor(ladder), MISSED].map((t) => {
             const n = sum.counts.get(t.id) ?? 0;
             if (!n) return null;
             return (
@@ -113,7 +126,7 @@ export function Results({
           )}
           {onAgain && (
             <button type="button" onClick={onAgain} className="brut press rounded-full bg-ink px-6 py-2.5 font-extrabold text-paper">
-              Play another ten →
+              Play another {result.clues.length === ROUND ? "ten" : result.clues.length} →
             </button>
           )}
           <button type="button" onClick={onMenu} className="brut press rounded-full bg-paper px-6 py-2.5 font-extrabold">
@@ -121,7 +134,7 @@ export function Results({
           </button>
         </div>
         {result.mode !== "daily" && (
-          <p className="mt-3 font-mono text-[11px] font-bold">The challenge link holds this exact set, so a friend plays the same ten.</p>
+          <p className="mt-3 font-mono text-[11px] font-bold">The challenge link holds this exact set, so a friend plays the same {result.clues.length}.</p>
         )}
       </section>
 
@@ -136,9 +149,9 @@ export function Results({
                 <span className="w-5 text-center font-mono text-xs font-bold">{i + 1}</span>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
-                  src={clueUrl(f.image)}
+                  src={clueUrl(f.steps?.[(a.step ?? 1) - 1]?.image ?? f.image)}
                   alt={plain(f.name)}
-                  className={`size-14 shrink-0 rounded-xl border-2 border-ink object-cover object-top ${a.correct ? "" : "grayscale"}`}
+                  className={`size-14 shrink-0 rounded-xl border-2 border-ink object-cover ${ladder ? "object-center" : "object-top"} ${a.correct ? "" : "grayscale"}`}
                 />
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-extrabold">{plain(f.name)}</p>
@@ -146,8 +159,10 @@ export function Results({
                     <TierBadge answer={a} />
                     <span className="font-mono text-[11px] font-bold">
                       {a.correct
-                        ? `${a.seconds.toFixed(1)}s`
-                        : a.seconds >= SECONDS
+                        ? a.step
+                          ? `photo ${a.step}`
+                          : `${a.seconds.toFixed(1)}s`
+                        : a.seconds >= clock
                           ? "time ran out"
                           : a.guesses >= MAX_GUESSES
                             ? `${MAX_GUESSES} wrong guesses`

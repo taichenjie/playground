@@ -51,3 +51,6 @@ next-env.d.ts
 
 # Wrangler (live rooms server) local state
 .wrangler/
+
+# Guess the Country photos: rebuilt by `npm run countries`, hosted on Cloudflare R2
+/public/countries/

@@ -1,5 +1,6 @@
 /*
- * Copies Who's That? photos from public/faces to a Cloudflare R2 bucket.
+ * Copies Guess photos (people from public/faces, countries from
+ * public/countries) to a Cloudflare R2 bucket.
  * Only photos the bucket doesn't have yet are uploaded, so it's safe to run
  * after every `npm run faces`.
  *
@@ -13,8 +14,8 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { ListObjectsV2Command, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 
-const DIR = "public/faces";
-const PREFIX = "faces/";
+/** Local folders under public/, each uploaded under the same name ("faces/…", "countries/…"). */
+const FOLDERS = ["faces", "countries"];
 
 if (existsSync(".env.local")) process.loadEnvFile(".env.local");
 
@@ -33,11 +34,11 @@ const client = new S3Client({
   credentials: { accessKeyId: process.env.R2_ACCESS_KEY_ID!, secretAccessKey: process.env.R2_SECRET_ACCESS_KEY! },
 });
 
-async function existingKeys() {
+async function existingKeys(prefix: string) {
   const keys = new Set<string>();
   let token: string | undefined;
   do {
-    const page = await client.send(new ListObjectsV2Command({ Bucket: bucket, Prefix: PREFIX, ContinuationToken: token }));
+    const page = await client.send(new ListObjectsV2Command({ Bucket: bucket, Prefix: prefix, ContinuationToken: token }));
     for (const o of page.Contents ?? []) if (o.Key) keys.add(o.Key);
     token = page.IsTruncated ? page.NextContinuationToken : undefined;
   } while (token);
@@ -45,10 +46,14 @@ async function existingKeys() {
 }
 
 async function main() {
+  for (const folder of FOLDERS) await upload(`public/${folder}`, `${folder}/`);
+}
+
+async function upload(DIR: string, PREFIX: string) {
   const local = existsSync(DIR) ? readdirSync(DIR).filter((f) => f.endsWith(".webp")) : [];
-  const remote = await existingKeys();
+  const remote = await existingKeys(PREFIX);
   const todo = local.filter((f) => !remote.has(PREFIX + f));
-  console.log(`${local.length} local photos, ${remote.size} already in R2, ${todo.length} to upload.`);
+  console.log(`${PREFIX} ${local.length} local photos, ${remote.size} already in R2, ${todo.length} to upload.`);
   if (dryRun) return todo.forEach((f) => console.log(`  would upload ${PREFIX}${f}`));
 
   let done = 0;
