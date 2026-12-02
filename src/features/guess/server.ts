@@ -9,6 +9,8 @@ import { contextualRating } from "@/lib/guess/rating";
 import { SECONDS } from "@/lib/guess/scoring";
 import allCountryPhotos from "@/features/country/photos.json";
 import { syncCountries, type CountryPhoto } from "@/features/country/library";
+import allObjectPhotos from "@/features/object/photos.json";
+import { syncObjects, type ObjectPhoto } from "@/features/object/library";
 import allFaces from "@/features/whos-that/faces.json";
 import { clueIdFor, facetsOf, syncFaces, type StoredFace } from "@/features/whos-that/library";
 import {
@@ -71,12 +73,24 @@ export function countryPhotos(): CountryPhoto[] {
   return countryCache.photos;
 }
 
+const OBJECT_FILE = join(process.cwd(), "src", "features", "object", "photos.json");
+let objectCache: { mtime: number; photos: ObjectPhoto[] } | null = null;
+
+/** Guess the Object's photo list: bundled in production, read from disk while developing. */
+export function objectPhotos(): ObjectPhoto[] {
+  if (!dev) return allObjectPhotos as unknown as ObjectPhoto[];
+  const mtime = statSync(OBJECT_FILE).mtimeMs;
+  if (objectCache?.mtime !== mtime) objectCache = { mtime, photos: JSON.parse(readFileSync(OBJECT_FILE, "utf8")) };
+  return objectCache.photos;
+}
+
 /** The Guess database, synced with faces.json and the country photos. Also used by the dev-only review endpoint. */
 export function libraryDb(): Db {
   g.__guessDb ??= openDb(DB_PATH);
   // Picks up new photos and review decisions whenever the lists change.
   syncFaces(g.__guessDb, storedFaces());
   syncCountries(g.__guessDb, countryPhotos());
+  syncObjects(g.__guessDb, objectPhotos());
   return g.__guessDb;
 }
 const db = () => libraryDb();
@@ -92,7 +106,8 @@ type LadderItem = Item & { photos: { id: string; answerId: string; kind: string;
  */
 function playable(setup: GuessSetup, niche: string): PlayItem[] {
   const rows = queryClues(db(), setup.library, setup.base);
-  if (rows.length >= 40 || !dev) {
+  // Unchecked faces only stand in for the people library.
+  if (rows.length >= 40 || !dev || setup.library !== "people") {
     const local = nicheRatings(db(), niche);
     return rows.map((r) => ({
       id: r.clueId,

@@ -102,7 +102,7 @@ export function Results({
         </dl>
 
         <div className="mt-3 flex flex-wrap gap-1.5 rounded-2xl border-2 border-ink bg-paper p-2">
-          {[...tiersFor(stepped), MISSED].map((t) => {
+          {[...tiersFor(stepped, setup.clue.stepLabels), MISSED].map((t) => {
             const n = sum.counts.get(t.id) ?? 0;
             if (!n) return null;
             return (

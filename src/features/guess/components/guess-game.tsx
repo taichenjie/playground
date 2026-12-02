@@ -341,7 +341,7 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
       setShake((s) => s + 1);
       setGuess("");
       if (g >= MAX_GUESSES) finishClue(false, { used: g });
-      else show(`Not them · ${MAX_GUESSES - g} guess${MAX_GUESSES - g === 1 ? "" : "es"} left`, 1100);
+      else show(`${setup.library === "people" ? "Not them" : "Not it"} · ${MAX_GUESSES - g} guess${MAX_GUESSES - g === 1 ? "" : "es"} left`, 1100);
     } catch {
       show("Couldn’t check that, try again", 1500);
     } finally {
@@ -490,7 +490,7 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
   const ladderPhotos = reveal && shown?.steps?.length ? shown.steps : null;
   const image = ladder ? (ladderPhotos?.[viewIdx]?.image ?? steps[viewIdx] ?? clue.image) : clue.image;
   const credited = ladderPhotos?.[viewIdx] ?? shown;
-  const tier = pace ? tierAtStep(step) : tierAt(elapsed);
+  const tier = pace ? tierAtStep(step, setup.clue.stepLabels) : tierAt(elapsed);
   const badge =
     mode === "daily"
       ? `Daily #${puzzle}`
@@ -660,7 +660,7 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
           {!reveal ? (
             <>
               <h2 className="wide text-3xl leading-none font-black uppercase">{setup.clue.prompt}</h2>
-              <LiveTier tier={tier} tiers={tiersFor(!!pace)} hint={paidHint} />
+              <LiveTier tier={tier} tiers={tiersFor(!!pace, setup.clue.stepLabels)} hint={paidHint} />
               <input
                 ref={inputRef}
                 value={guess}
@@ -719,7 +719,7 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
               {lastAnswer && <TierBadge answer={lastAnswer} big />}
               <p className="text-lg font-bold">
                 {lastAnswer?.correct
-                  ? `Got it ${lastAnswer.step ? `on the ${["first", "second", "third", "fourth", "fifth", "sixth"][lastAnswer.step - 1]} photo` : `in ${lastAnswer.seconds.toFixed(1)}s`}${lastAnswer.hint ? " with a hint (half points)" : ""}.`
+                  ? `Got it ${lastAnswer.step ? setup.clue.stepLabels ? `on the ${setup.clue.stepLabels[lastAnswer.step - 1]?.toLowerCase() ?? "last view"}` : `on the ${["first", "second", "third", "fourth", "fifth", "sixth"][lastAnswer.step - 1]} photo` : `in ${lastAnswer.seconds.toFixed(1)}s`}${lastAnswer.hint ? " with a hint (half points)" : ""}.`
                   : shown
                     ? `That was ${plain(shown.name)}.`
                     : "…"}

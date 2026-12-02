@@ -105,9 +105,10 @@ export function Menu({
           Daily #{puzzle} · {ROUND} {plural(setup)} ·{" "}
           {setup.clue.ladder
             ? `${setup.clue.ladder.steps.length} photos each, a new one every ${setup.clue.ladder.stepSeconds}s`
-            : `${clockFor(setup)}s each`}{" "}
-          · same set for
-          everyone
+            : setup.clue.zoom?.steps
+              ? `${setup.clue.zoom.steps} zoom steps each, closer is worth more`
+              : `${clockFor(setup)}s each`}{" "}
+          · same set for everyone
         </p>
         <h2 className="wide mt-2 text-3xl font-black uppercase sm:text-4xl">The Daily Ten</h2>
         <p className="mt-2 max-w-2xl text-sm leading-relaxed font-medium">
@@ -226,14 +227,24 @@ export function Menu({
                 : `${c!.pool} ${plural(setup)} in this mix`}
           </span>
         </div>
-        <p className="mt-3 font-mono text-[11px] text-ink-soft">
-          Choices in one row are alternatives (Football or Tennis); rows combine (Football and Europe). Numbers show how many each choice would give. Play with
-          friends opens a live room with the same mix; have a room code?{" "}
-          <Link href="/guess/room" className="underline">
-            Join it here
-          </Link>
-          .
-        </p>
+        {setup.themes ? (
+          <p className="mt-3 font-mono text-[11px] text-ink-soft">
+            Pick several categories to mix them. Play with friends opens a live room with the same mix; have a room code?{" "}
+            <Link href="/guess/room" className="underline">
+              Join it here
+            </Link>
+            .
+          </p>
+        ) : (
+          <p className="mt-3 font-mono text-[11px] text-ink-soft">
+            Choices in one row are alternatives (Football or Tennis); rows combine (Football and Europe). Numbers show how many each choice would give. Play
+            with friends opens a live room with the same mix; have a room code?{" "}
+            <Link href="/guess/room" className="underline">
+              Join it here
+            </Link>
+            .
+          </p>
+        )}
       </section>
     </div>
   );

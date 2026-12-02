@@ -9,9 +9,10 @@
  */
 
 import type { FacetFilter, Facets, Level } from "../../lib/guess/filters.ts";
+import { CATEGORIES, THEMES as OBJECT_THEMES, categoryLabel } from "../object/categories.ts";
 import type { LadderSetup, LevelSetup, RevealKind, ZoomSetup } from "./logic.ts";
 
-export type GuessSlug = "celebrity" | "athlete" | "country";
+export type GuessSlug = "celebrity" | "athlete" | "country" | "object";
 
 export type FacetOption = { id: string; label: string; note?: string };
 
@@ -81,6 +82,8 @@ export type GuessSetup = {
     reveal: RevealKind;
     /** For reveal "ladder": the photo steps and their timing. */
     ladder?: LadderSetup;
+    /** Names of the step tiers when "First photo"… doesn't fit, e.g. a stepped zoom's "Closest view". */
+    stepLabels?: string[];
     /** For reveal "zoom": how far in it starts, how long it takes to pull back, and whether in steps. */
     zoom?: ZoomSetup;
     /**
@@ -255,6 +258,61 @@ export const SETUPS: Record<GuessSlug, GuessSetup> = {
       [0, "Where am I?"],
     ],
   },
+  object: {
+    slug: "object",
+    name: "Guess the Object",
+    short: "Object",
+    blurb: "Each photo starts right up close on a detail and pulls back in four steps. Name the thing on the closest view you can.",
+    bg: "bg-faces",
+    library: "objects",
+    base: {},
+    facets: [{ id: "category", label: "Category", anyLabel: "Everything", options: [...CATEGORIES] }],
+    themes: OBJECT_THEMES.map((t) => ({ ...t, facet: "category" })),
+    quickPicks: [
+      { label: "Kitchen drawer", query: "category=kitchen" },
+      { label: "Toolbox", query: "category=tools" },
+      { label: "Old-school tech", query: "category=vintage" },
+      { label: "Make some noise", query: "category=music" },
+      { label: "Lab day", query: "category=science" },
+      { label: "Down at the harbour", query: "category=fishing" },
+      { label: "Game night", query: "category=board-games,toys" },
+      { label: "At the doctor’s", query: "category=medical" },
+      { label: "Bar & barista", query: "category=bar" },
+      { label: "Into battle", query: "category=military" },
+      { label: "Around the world at home", query: "category=asian,religious" },
+      { label: "Camp out", query: "category=camping" },
+      { label: "On the farm", query: "category=farm" },
+      { label: "Gadget nerd", query: "category=tech,space" },
+      { label: "Crafty", query: "category=arts" },
+      { label: "Game day", query: "category=sports" },
+    ],
+    allLabel: "Everything",
+    caps: [{ facet: "category", max: 3 }],
+    levels: [
+      { id: "easy", label: "Easy", note: "Everyday things you’d find at home, work or school", filter: { tier: ["everyday"] } },
+      { id: "normal", label: "Normal", note: "Everyday things and odd ones", filter: {} },
+      { id: "hard", label: "Hard", note: "Odd things only: specialist tools, old gadgets, rare kit", filter: { tier: ["odd"] } },
+    ],
+    clue: {
+      kind: "photo",
+      reveal: "zoom",
+      zoom: { from: 4.5, seconds: 20, steps: 4 },
+      stepLabels: ["Closest view", "Second view", "Third view", "Whole photo"],
+      noun: "object",
+      prompt: "What’s this?",
+      placeholder: "Type the object…",
+      rule: "the thing’s name; other common names and UK/US words work · small typos are forgiven",
+    },
+    tag: (f) => categoryLabel(f.category?.[0]),
+    ranks: [
+      [2000, "Eagle eye"],
+      [1500, "Antique dealer"],
+      [1000, "Handy at home"],
+      [500, "Rummaging in the drawer"],
+      [1, "What even is that?"],
+      [0, "Seen nothing"],
+    ],
+  },
 };
 
 export const GUESS_SLUGS = Object.keys(SETUPS) as GuessSlug[];
@@ -268,7 +326,6 @@ export const setupFor = (slug: string): GuessSetup | null => (slug in SETUPS ? S
 export const UPCOMING: { name: string; blurb: string }[] = [
   { name: "Guess the YouTuber", blurb: "Creators, streamers and internet personalities." },
   { name: "Guess the Food", blurb: "Dishes and ingredients from around the world, rare ones included." },
-  { name: "Guess the Object", blurb: "Everyday things, tools and oddities." },
   { name: "Guess the Brand", blurb: "Name the brand from its product." },
   { name: "Guess the Anime", blurb: "Series and characters." },
 ];
