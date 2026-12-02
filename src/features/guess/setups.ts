@@ -12,7 +12,7 @@ import type { FacetFilter, Facets, Level } from "../../lib/guess/filters.ts";
 import { CATEGORIES, THEMES as OBJECT_THEMES, categoryLabel } from "../object/categories.ts";
 import type { LadderSetup, LevelSetup, RevealKind, ZoomSetup } from "./logic.ts";
 
-export type GuessSlug = "celebrity" | "athlete" | "country" | "object";
+export type GuessSlug = "celebrity" | "athlete" | "youtuber" | "country" | "object";
 
 export type FacetOption = { id: string; label: string; note?: string };
 
@@ -24,6 +24,13 @@ export type FacetSetup = {
   anyLabel: string;
   /** Fixed choices. Left out, the menu lists whatever values the library has, most common first. */
   options?: FacetOption[];
+  /**
+   * For facets with hundreds of values (teams, groups): the menu shows this
+   * many of the biggest, plus a search box for the rest.
+   */
+  top?: number;
+  /** Library values in name order ("1990s", "2000s"…) instead of most common first. */
+  byName?: boolean;
 };
 
 /**
@@ -49,10 +56,11 @@ export type GuessSetup = {
   /** What every round in this section is limited to, before the player's filters. */
   base: FacetFilter;
   /**
-   * Extra limits while a facet is left unfiltered. Worldwide play only shows
-   * Korean stars known well beyond Korea; picking Korea shows them all.
+   * Extra limits while the player hasn't picked any filter (the Daily Ten,
+   * and free play's "Everyone"): only people known well beyond their own
+   * country or niche. Picking any filter shows everyone who matches it.
    */
-  unfiltered?: { facet: string; add: FacetFilter }[];
+  unfiltered?: FacetFilter;
   /** Filters offered in free play, in menu order. */
   facets: FacetSetup[];
   /**
@@ -110,7 +118,7 @@ export const REGIONS: FacetOption[] = [
   { id: "europe", label: "Europe" },
   { id: "latam", label: "Latin America", note: "Including Mexico and the Caribbean" },
   { id: "asia", label: "Asia", note: "Outside Korea" },
-  { id: "korea", label: "Korea", note: "Every Korean star, not only the global names" },
+  { id: "korea", label: "Korea" },
   { id: "africa", label: "Africa" },
 ];
 
@@ -125,7 +133,6 @@ export const ROLES: FacetOption[] = [
   { id: "singers", label: "Singers" },
   { id: "actors", label: "Actors" },
   { id: "comedians", label: "Comedians & TV" },
-  { id: "creators", label: "YouTubers & creators" },
   { id: "public", label: "Public figures", note: "Leaders, founders and household names" },
 ];
 
@@ -140,7 +147,16 @@ const ROLE_ONE: Record<string, string> = {
 
 const region: FacetSetup = { id: "region", label: "Region", anyLabel: "Worldwide", options: REGIONS };
 const era: FacetSetup = { id: "era", label: "Era", anyLabel: "Any era", options: ERAS };
-const worldwide = { facet: "region", add: { reach: ["global"] } };
+const worldwide: FacetFilter = { reach: ["global"] };
+const gender: FacetSetup = {
+  id: "gender",
+  label: "Gender",
+  anyLabel: "Everyone",
+  options: [
+    { id: "women", label: "Women" },
+    { id: "men", label: "Men" },
+  ],
+};
 const korean = (f: Facets) => (f.region?.includes("korea") ? " · Korean" : "");
 
 const PHOTO = {
@@ -168,15 +184,23 @@ export const SETUPS: Record<GuessSlug, GuessSetup> = {
     slug: "celebrity",
     name: "Guess the Celebrity",
     short: "Celebrity",
-    blurb: "Singers, actors, TV faces, creators and public figures. The photo sharpens as the clock runs down.",
+    blurb: "Singers, K-pop idols, actors, TV faces and public figures. The photo sharpens as the clock runs down.",
     bg: "bg-music",
     library: "people",
     base: { category: ROLES.map((r) => r.id) },
-    unfiltered: [worldwide],
-    facets: [{ id: "category", label: "Role", anyLabel: "All roles", options: ROLES }, region, era],
+    unfiltered: worldwide,
+    facets: [
+      { id: "category", label: "Role", anyLabel: "All roles", options: ROLES },
+      region,
+      { id: "group", label: "Group", anyLabel: "Any group", top: 12 },
+      { id: "genre", label: "Genre", anyLabel: "Any genre" },
+      gender,
+      era,
+    ],
     caps: [
       { facet: "category", max: 3 },
       { facet: "region", max: 4 },
+      { facet: "group", max: 2 },
     ],
     clue: PHOTO,
     tag: (f) => `${ROLE_ONE[f.category?.[0] ?? ""] ?? "Celebrity"}${korean(f)}`,
@@ -193,15 +217,24 @@ export const SETUPS: Record<GuessSlug, GuessSetup> = {
     slug: "athlete",
     name: "Guess the Athlete",
     short: "Athlete",
-    blurb: "Footballers, NBA stars, tennis greats, drivers and more. Pick your sports or play them all.",
+    blurb: "Footballers, NBA stars, tennis greats, drivers and more. Pick a sport, a league, even a single club.",
     bg: "bg-sports",
     library: "people",
     base: { category: ["athletes"] },
-    unfiltered: [worldwide],
-    facets: [{ id: "sport", label: "Sport", anyLabel: "All sports" }, region, era],
+    unfiltered: worldwide,
+    facets: [
+      { id: "sport", label: "Sport", anyLabel: "All sports" },
+      { id: "league", label: "League", anyLabel: "Any league", top: 12 },
+      { id: "team", label: "Team", anyLabel: "Any team", top: 12 },
+      { id: "position", label: "Position", anyLabel: "Any position", top: 12 },
+      region,
+      gender,
+      { id: "decade", label: "Played in", anyLabel: "Any decade", byName: true },
+    ],
     caps: [
       { facet: "sport", max: 4 },
       { facet: "region", max: 4 },
+      { facet: "team", max: 2 },
     ],
     clue: { ...PHOTO, noun: "athlete" },
     tag: (f) => `${f.sport?.[0] ?? "Athlete"}${korean(f)}`,
@@ -211,6 +244,29 @@ export const SETUPS: Record<GuessSlug, GuessSetup> = {
       [1200, "Season-ticket holder"],
       [700, "Weekend fan"],
       [1, "Checking the programme"],
+      [0, "Who are these people?"],
+    ],
+  },
+  youtuber: {
+    slug: "youtuber",
+    name: "Guess the YouTuber",
+    short: "YouTuber",
+    blurb: "YouTubers, streamers and internet personalities. Name them before the thumbnail comes into focus.",
+    bg: "bg-faces",
+    library: "people",
+    base: { category: ["creators"] },
+    // A smaller library: the Daily Ten draws from creators known well beyond their own country.
+    unfiltered: { reach: ["wide"] },
+    facets: [region, gender, era],
+    caps: [{ facet: "region", max: 5 }],
+    clue: { ...PHOTO, noun: "creator" },
+    tag: (f) => `YouTuber / creator${korean(f)}`,
+    ranks: [
+      [2200, "Always first to the upload"],
+      [1700, "Notification squad"],
+      [1200, "Subscribed"],
+      [700, "Watched a video once"],
+      [1, "Still buffering"],
       [0, "Who are these people?"],
     ],
   },
@@ -324,7 +380,6 @@ export const setupFor = (slug: string): GuessSetup | null => (slug in SETUPS ? S
 
 /** Sections on the way, shown on the hub. */
 export const UPCOMING: { name: string; blurb: string }[] = [
-  { name: "Guess the YouTuber", blurb: "Creators, streamers and internet personalities." },
   { name: "Guess the Food", blurb: "Dishes and ingredients from around the world, rare ones included." },
   { name: "Guess the Brand", blurb: "Name the brand from its product." },
   { name: "Guess the Anime", blurb: "Series and characters." },

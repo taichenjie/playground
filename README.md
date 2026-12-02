@@ -38,21 +38,41 @@ npm run dev      # start the dev server at http://localhost:3000
 | `npm run countries` | Builds the Guess the Country photo set (see below)   |
 | `npm run objects` | Builds the Guess the Object photo set (see below)   |
 
-## People photos (Guess the Celebrity, Guess the Athlete)
+## People photos (Guess the Celebrity, Athlete and YouTuber)
 
 Faces come from Wikidata (each person's own portrait image) and Wikimedia
 Commons, keeping only photos whose licence allows reuse with credit. Every
 photo's credit is stored in `src/features/whos-that/faces.json` and shown in
-the game.
+the game. People come from two lists:
 
-1. Add people to `scripts/faces-roster.ts` (English Wikipedia titles, public
-   figures only).
-2. `npm run faces` looks them up, saves compressed WebP photos to
-   `public/faces/` (not committed) and updates `faces.json`. Re-running only
-   fetches new people.
-3. Open http://localhost:3000/guess/review while `npm run dev` runs and
-   approve or reject each face. Only approved faces are played.
-4. `npm run faces:upload` copies new photos to Cloudflare R2.
+- `scripts/faces-roster.ts`: hand-picked people (English Wikipedia titles).
+  They count as known worldwide, so they play in the Daily Ten.
+- `scripts/people-import.json`: whole niches pulled from Wikidata by
+  `npm run people:import`, using the niche list in `scripts/people-niches.ts`
+  (everyone who played in a league, members of K-pop groups, singers from a
+  country, YouTubers…), ranked by fame (the number of language Wikipedias
+  with an article on them). Imported people only appear in unfiltered play
+  (the Daily Ten) if they have at least 50 language Wikipedias (15 for
+  YouTubers); any filter shows everyone who matches.
+
+Every import leaves out people under 18, people without a known birth date,
+and adult-film performers. Each niche's Wikidata ids are checked against
+their labels before anything is pulled.
+
+1. `npm run people:import` runs the niches (5 to 40 minutes: the Wikidata
+   query service is slow and rate-limited). Add `-- --only nba,tennis` to
+   rerun some niches. Or add hand-picked people to `faces-roster.ts`.
+2. `npm run faces` looks everyone up, saves compressed WebP photos to
+   `public/faces/` (not committed), works out the filter tags (team, league,
+   position, decades played, group, genre, gender) and updates `faces.json`.
+   Re-running only fetches new people. `-- --max 50` stops after 50 new
+   photos; `-- --repair` downloads any photo missing from `public/faces/`
+   again.
+3. `npm run photos:check` runs the automatic photo checks (size, blur, one
+   clear face). Photos that pass play at once; the rest wait.
+4. Open http://localhost:3000/guess/review while `npm run dev` runs to look
+   at anything the checks flagged.
+5. `npm run faces:upload` copies new photos to Cloudflare R2.
 
 ### Setting up Cloudflare R2 (one time)
 
@@ -144,7 +164,8 @@ Find the hidden five-letter word in six guesses. One shared puzzle per day (puzz
 | Section | Game | Route | Type |
 | --- | --- | --- | --- |
 | Guess | Guess the Celebrity: name the face as the photo sharpens | `/guess/celebrity` | Daily Ten + free play |
-| Guess | Guess the Athlete | `/guess/athlete` | Daily Ten + free play |
+| Guess | Guess the Athlete: filter by sport, league, club, position, decade | `/guess/athlete` | Daily Ten + free play |
+| Guess | Guess the YouTuber | `/guess/youtuber` | Daily Ten + free play |
 | Guess | Guess the Country: four photos per country, hardest first | `/guess/country` | Daily Ten + free play |
 | Guess | Guess the Object: one photo zooming out in four steps | `/guess/object` | Daily Ten + free play |
 | Daily Games | Word Guess | `/daily-games/word-guess` | Daily |

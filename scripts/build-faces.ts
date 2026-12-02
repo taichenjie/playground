@@ -1,22 +1,52 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- loosely shaped Wikidata/Commons API responses */
 /*
- * Builds the Who's That? photo set from scripts/faces-roster.ts.
+ * Builds the people photo set (Guess the Celebrity, Athlete and YouTuber)
+ * from two lists: the hand-picked scripts/faces-roster.ts (Wikipedia titles)
+ * and the phase B import, scripts/people-import.json (Wikidata ids, written
+ * by `npm run people:import`).
  *
- * For each Wikipedia title it looks up the person on Wikidata, takes their
- * portrait image (P18) from Wikimedia Commons, keeps it only if the licence
- * allows reuse with credit, saves a compressed WebP copy to public/faces/
- * under a neutral file name, and records the credit. `npm run faces:upload`
- * then copies new photos to Cloudflare R2.
+ * For each person it looks them up on Wikidata, takes their portrait image
+ * (P18) from Wikimedia Commons, keeps it only if the licence allows reuse
+ * with credit, saves a compressed WebP copy to public/faces/ under a neutral
+ * file name, records the credit, and works out the filter tags (teams,
+ * leagues, positions, decades, groups, genres, gender; see
+ * src/features/whos-that/tags.ts). `npm run faces:upload` then copies new
+ * photos to Cloudflare R2.
  *
  * Incremental and polite: lookups are batched (50 per request), downloads
  * go one at a time, and people already in faces.json keep their photo and
- * review status. Run with `npm run faces`.
+ * review status (their tags are refreshed).
+ *
+ *   npm run faces                  everything new
+ *   npm run faces -- --max 50      at most 50 new photos this run (a sample)
+ *   npm run faces -- --repair      download again any photo missing from public/faces
+ *   npm run faces -- --import x.json   use another import list (a hand-made sample)
+ *   npm run faces -- --no-roster   skip the hand-picked roster this run (its faces stay as they are)
  */
 
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import sharp from "sharp";
 import { ROSTER, type Category } from "./faces-roster.ts";
+import { IMPORT_FILE, type Imported } from "./people-niches.ts";
+import { adultCutoff } from "./lib/niche-query.ts";
+import {
+  chunks,
+  entities,
+  firstDate,
+  firstYear,
+  get,
+  getJSON,
+  imageInfoAll,
+  itemIds,
+  norm,
+  portrait,
+  sleep,
+  teamSpells,
+  wikipediaCount,
+  type Credit,
+} from "./lib/wikimedia.ts";
+import { EXCLUDED_JOB, MUSICAL_GROUP, decadesPlayed, genderTag, genreBuckets, isSeniorTeam, positionLabel, type Tags } from "../src/features/whos-that/tags.ts";
 
 const OUT_JSON = "src/features/whos-that/faces.json";
 const OUT_DIR = "public/faces";
@@ -24,7 +54,18 @@ const OUT_DIR = "public/faces";
 const WIDTH = 500;
 /** Width of the stored WebP. */
 const PHOTO_WIDTH = 480;
-const UA = "PlaygroundFacesBuilder/0.1 (offline build script)";
+
+const arg = (name: string) => {
+  const i = process.argv.indexOf(name);
+  return i >= 0 ? process.argv[i + 1] : undefined;
+};
+const MAX_NEW = Number(arg("--max") ?? Infinity);
+const REPAIR = process.argv.includes("--repair");
+/** Another import list instead of scripts/people-import.json (for trying a small sample). */
+const IMPORT = arg("--import") ?? IMPORT_FILE;
+/** Skip the hand-picked roster (its faces are kept as they are): a quicker run when only trying the import. */
+const NO_ROSTER = process.argv.includes("--no-roster");
+const roster = NO_ROSTER ? [] : ROSTER;
 
 export type Region = "korea" | "anglo" | "europe" | "latam" | "asia" | "africa" | "other";
 
@@ -38,16 +79,20 @@ export type Face = {
   korean: boolean;
   /** Storage key, e.g. "faces/4494d37b3d06-1a2b3c4d.webp" — served from public/ locally or from R2. */
   image: string;
-  credit: { artist: string; license: string; licenseUrl: string; source: string };
+  credit: Credit;
   /** Filter metadata from Wikidata, refreshed on every run. */
   region: Region;
   /** ISO country code of citizenship, lower case ("us", "kr"), or "" if unknown. */
   country: string;
   born: number | null;
-  /** Main sport for athletes ("association football", "basketball"), else null. */
+  /** Main sport for athletes ("Football", "Basketball"), else null. */
   sport: string | null;
   /** Number of language Wikipedias with an article: a rough measure of worldwide fame. */
   fame: number;
+  /** More filter tags: team, league, position, decade, group, genre, gender. */
+  tags?: Tags;
+  /** The import niches this person came from; absent for the hand-picked roster. */
+  niches?: string[];
   /**
    * A person's decision from the review page. "unreviewed": the automatic
    * photo checks decide. "allowed": play it even if a check fails.
@@ -56,36 +101,6 @@ export type Face = {
   status: "unreviewed" | "allowed" | "rejected";
 };
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-/** Polite GET: one request at a time, honouring Retry-After and backing off on 429/5xx. */
-async function get(url: string): Promise<Response> {
-  for (let attempt = 0; attempt < 6; attempt++) {
-    const res = await fetch(url, { headers: { "User-Agent": UA, Accept: "application/json" } });
-    if (res.ok) return res;
-    if (res.status === 429 || res.status >= 500) {
-      const wait = Number(res.headers.get("retry-after")) * 1000 || 10_000 * (attempt + 1);
-      console.log(`  rate limited (${res.status}), waiting ${Math.round(wait / 1000)}s…`);
-      await sleep(wait);
-      continue;
-    }
-    throw new Error(`${res.status} ${url}`);
-  }
-  throw new Error(`gave up on ${url}`);
-}
-const getJSON = async (url: string): Promise<any> => (await get(url)).json();
-
-const strip = (html: string) =>
-  html.replace(/<[^>]*>/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#039;/g, "'").replace(/\s+/g, " ").trim();
-
-/**
- * Licences that allow reuse with credit: Creative Commons (CC0, BY, BY-SA),
- * public domain, and government open licences (UK OGL, India GODL, Korea KOGL Type 1).
- */
-const FREE = /^(cc0|public domain|pd\b|pd-|cc[ -]by|ogl|godl|kogl type 1$|attribution$)/i;
-const norm = (t: string) => t.replace(/_/g, " ").trim().replace(/^./, (c) => c.toUpperCase());
-const chunks = <T,>(xs: T[], n: number) => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
-
 type Person = {
   qid: string;
   name: string;
@@ -93,30 +108,52 @@ type Person = {
   file: string;
   countries: string[];
   born: number | null;
+  birthDate: Date | null;
   sports: string[];
   fame: number;
+  gender: string[];
+  spells: { team: string; from: number | null; to: number | null }[];
+  positions: string[];
+  groups: string[];
+  genres: string[];
+  jobs: string[];
 };
 
-/** Item ids from a claim list, preferred rank first, deprecated dropped. */
-const itemIds = (claims: any[] = []) =>
-  [...claims]
-    .filter((c) => c.rank !== "deprecated" && c.mainsnak?.datavalue?.value?.id)
-    .sort((a, b) => Number(b.rank === "preferred") - Number(a.rank === "preferred"))
-    .map((c) => c.mainsnak.datavalue.value.id as string);
+/** A Wikidata person entity as a Person, or a reason it can't be used. */
+function personOf(entity: any, fallbackName: string): Person | string {
+  const isHuman = (entity.claims?.P31 ?? []).some((c: any) => c.mainsnak?.datavalue?.value?.id === "Q5");
+  if (!isHuman) return `${entity.id} is not a person`;
+  const file = portrait(entity);
+  if (!file) return `${entity.id} has no portrait image`;
+  const name: string = entity.labels?.en?.value ?? fallbackName;
+  const aliases = new Set<string>((entity.aliases?.en ?? []).map((a: any) => a.value as string));
+  if (entity.labels?.ko?.value) aliases.add(entity.labels.ko.value);
+  aliases.delete(name);
+  const c = entity.claims ?? {};
+  return {
+    qid: entity.id,
+    name,
+    aliases: [...aliases],
+    file,
+    countries: itemIds(c.P27),
+    born: firstYear(c.P569),
+    birthDate: firstDate(c.P569),
+    sports: itemIds(c.P641),
+    fame: wikipediaCount(entity.sitelinks),
+    gender: itemIds(c.P21),
+    spells: teamSpells(c.P54),
+    positions: itemIds(c.P413),
+    groups: itemIds(c.P463),
+    genres: itemIds(c.P136),
+    jobs: itemIds(c.P106),
+  };
+}
 
-/** Sister projects that are not language Wikipedias. */
-const NOT_WIKIPEDIA = new Set(["commonswiki", "specieswiki", "metawiki", "mediawikiwiki", "wikidatawiki", "incubatorwiki", "outreachwiki", "foundationwiki", "wikimaniawiki", "sourceswiki"]);
-const wikipediaCount = (sitelinks: Record<string, unknown> = {}) =>
-  Object.keys(sitelinks).filter((k) => /^[a-z_]+wiki$/.test(k) && !NOT_WIKIPEDIA.has(k)).length;
-
-/** Looks up to 50 Wikipedia titles per request. */
-async function resolveAll(titles: string[], failures: string[]): Promise<Map<string, Person>> {
+/** Looks up Wikipedia titles (50 per request), following redirects so renamed articles still match. */
+async function resolveTitles(titles: string[], failures: string[]): Promise<Map<string, Person>> {
   const found = new Map<string, Person>();
   for (const batch of chunks(titles, 50)) {
-    // Follow Wikipedia redirects first so renamed articles still match.
-    const wp = await getJSON(
-      "https://en.wikipedia.org/w/api.php?action=query&format=json&redirects=1&titles=" + encodeURIComponent(batch.join("|")),
-    );
+    const wp = await getJSON("https://en.wikipedia.org/w/api.php?action=query&format=json&redirects=1&titles=" + encodeURIComponent(batch.join("|")));
     const steps = new Map<string, string>([
       ...(wp.query?.normalized ?? []).map((n: any) => [norm(n.from), norm(n.to)] as [string, string]),
       ...(wp.query?.redirects ?? []).map((r: any) => [norm(r.from), norm(r.to)] as [string, string]),
@@ -127,11 +164,11 @@ async function resolveAll(titles: string[], failures: string[]): Promise<Map<str
       for (let i = 0; i < 3 && steps.has(c); i++) c = steps.get(c)!;
       canonical.set(t, c);
     }
-    const api =
+    const data = await getJSON(
       "https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&sites=enwiki&redirects=yes" +
-      "&props=labels|aliases|claims|sitelinks&languages=en|ko&titles=" +
-      encodeURIComponent(batch.map((t) => canonical.get(t)!).join("|"));
-    const data = await getJSON(api);
+        "&props=labels|aliases|claims|sitelinks&languages=en|ko&titles=" +
+        encodeURIComponent(batch.map((t) => canonical.get(t)!).join("|")),
+    );
     const byTitle = new Map<string, any>();
     for (const entity of Object.values<any>(data.entities ?? {})) {
       const t = entity.sitelinks?.enwiki?.title;
@@ -143,50 +180,48 @@ async function resolveAll(titles: string[], failures: string[]): Promise<Map<str
         failures.push(`${title}: no Wikidata match (check the exact Wikipedia title)`);
         continue;
       }
-      const isHuman = (entity.claims?.P31 ?? []).some((c: any) => c.mainsnak?.datavalue?.value?.id === "Q5");
-      if (!isHuman) {
-        failures.push(`${title}: ${entity.id} is not a person`);
-        continue;
-      }
-      const images = (entity.claims?.P18 ?? []) as any[];
-      const best = images.find((c) => c.rank === "preferred") ?? images.find((c) => c.rank !== "deprecated");
-      if (!best) {
-        failures.push(`${title}: ${entity.id} has no portrait image`);
-        continue;
-      }
-      const name: string = entity.labels?.en?.value ?? title;
-      const aliases = new Set<string>((entity.aliases?.en ?? []).map((a: any) => a.value as string));
-      if (entity.labels?.ko?.value) aliases.add(entity.labels.ko.value);
-      aliases.delete(name);
-      const birth = (entity.claims?.P569 ?? []).find((c: any) => c.rank !== "deprecated")?.mainsnak?.datavalue?.value?.time as string | undefined;
-      found.set(title, {
-        qid: entity.id,
-        name,
-        aliases: [...aliases],
-        file: best.mainsnak.datavalue.value,
-        countries: itemIds(entity.claims?.P27),
-        born: birth ? Number(birth.slice(1, 5)) || null : null,
-        sports: itemIds(entity.claims?.P641),
-        fame: wikipediaCount(entity.sitelinks),
-      });
+      const p = personOf(entity, title);
+      if (typeof p === "string") failures.push(`${title}: ${p}`);
+      else found.set(title, p);
     }
     await sleep(1500);
   }
   return found;
 }
 
-/** English label, ISO code and continents for countries and sports. */
-async function describeAll(ids: string[]): Promise<Map<string, { label: string; iso: string; continents: string[] }>> {
-  const out = new Map<string, { label: string; iso: string; continents: string[] }>();
-  for (const batch of chunks(ids, 50)) {
-    const data = await getJSON(
-      "https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&props=labels|claims&languages=en&ids=" + batch.join("|"),
-    );
-    for (const e of Object.values<any>(data.entities ?? {})) {
-      const iso = (e.claims?.P297 ?? []).find((c: any) => c.rank !== "deprecated")?.mainsnak?.datavalue?.value ?? "";
-      out.set(e.id, { label: e.labels?.en?.value ?? e.id, iso: String(iso).toLowerCase(), continents: itemIds(e.claims?.P30) });
+/** Looks up imported people by Wikidata id. */
+async function resolveIds(people: Imported[], failures: string[]): Promise<Map<string, Person>> {
+  const found = new Map<string, Person>();
+  const all = await entities(people.map((p) => p.qid));
+  for (const p of people) {
+    const entity = all.get(p.qid);
+    if (!entity) {
+      failures.push(`${p.name} (${p.qid}): not on Wikidata any more`);
+      continue;
     }
-    await sleep(1500);
+    const person = personOf(entity, p.name);
+    if (typeof person === "string") failures.push(`${p.name}: ${person}`);
+    else found.set(p.qid, person);
+  }
+  return found;
+}
+
+type Described = { label: string; iso: string; continents: string[]; leagues: string[]; types: string[] };
+
+/** English label, ISO code, continents, league and type for countries, sports, teams and the rest. */
+async function describeAll(ids: string[]): Promise<Map<string, Described>> {
+  const out = new Map<string, Described>();
+  const all = await entities(ids, "labels|claims|sitelinks", "en", "enwiki");
+  for (const [id, e] of all) {
+    const iso = (e.claims?.P297 ?? []).find((c: any) => c.rank !== "deprecated")?.mainsnak?.datavalue?.value ?? "";
+    out.set(id, {
+      // A few items (Serie A, the NHL) lack an English label; their English Wikipedia title stands in.
+      label: e.labels?.en?.value ?? e.sitelinks?.enwiki?.title ?? "",
+      iso: String(iso).toLowerCase(),
+      continents: itemIds(e.claims?.P30),
+      leagues: itemIds(e.claims?.P118),
+      types: itemIds(e.claims?.P31),
+    });
   }
   return out;
 }
@@ -220,6 +255,7 @@ const SPORT: Record<string, string> = {
   "speed skating": "Skating",
   "short-track speed skating": "Skating",
   "artistic gymnastics": "Gymnastics",
+  gymnastics: "Gymnastics",
   esports: "Esports",
   archery: "Archery",
   badminton: "Badminton",
@@ -256,9 +292,15 @@ const SPORT: Record<string, string> = {
   rallying: "Motor racing",
   "Canadian football": "American football",
   cycling: "Cycling",
+  "road bicycle racing": "Cycling",
+  "road cycling": "Cycling",
+  "track cycling": "Cycling",
   rugby: "Rugby",
+  "rugby union": "Rugby",
+  "rugby league": "Rugby",
   weightlifting: "Weightlifting",
   volleyball: "Volleyball",
+  "beach volleyball": "Volleyball",
 };
 
 /** Hand fixes where Wikidata is missing or wrong, by name. */
@@ -285,45 +327,34 @@ function regionFor(korean: boolean, countries: { iso: string; continents: string
   return "other";
 }
 
-type Info = { thumb: string; credit: Face["credit"] } | { error: string };
-
-/** Licence and thumbnail URL for up to 50 Commons files per request. */
-async function imageInfoAll(files: string[]): Promise<Map<string, Info>> {
-  const out = new Map<string, Info>();
-  for (const batch of chunks(files, 50)) {
-    const api =
-      "https://commons.wikimedia.org/w/api.php?action=query&format=json&prop=imageinfo&iiprop=url|extmetadata" +
-      `&iiurlwidth=${WIDTH}&titles=` +
-      encodeURIComponent(batch.map((f) => `File:${f}`).join("|"));
-    const data = await getJSON(api);
-    const normalized = new Map<string, string>((data.query?.normalized ?? []).map((n: any) => [n.to, n.from]));
-    for (const page of Object.values<any>(data.query?.pages ?? {})) {
-      const asked = (normalized.get(page.title) ?? page.title).replace(/^File:/, "");
-      const key = batch.find((f) => norm(f) === norm(asked)) ?? asked;
-      const info = page.imageinfo?.[0];
-      if (!info) {
-        out.set(key, { error: "no image info" });
-        continue;
-      }
-      const meta = info.extmetadata ?? {};
-      const license = strip(meta.LicenseShortName?.value ?? "");
-      if (!FREE.test(license)) {
-        out.set(key, { error: `licence not free enough: "${license}"` });
-        continue;
-      }
-      out.set(key, {
-        thumb: info.thumburl,
-        credit: {
-          artist: strip(meta.Artist?.value ?? "Unknown") || "Unknown",
-          license,
-          licenseUrl: meta.LicenseUrl?.value ?? "",
-          source: info.descriptionurl,
-        },
-      });
-    }
-    await sleep(1500);
+/** Filter tags for one person (see src/features/whos-that/tags.ts). */
+function tagsFor(p: Person, category: Category, sport: string | null, d: Map<string, Described>): Tags {
+  const label = (q: string) => d.get(q)?.label ?? "";
+  const tags: Tags = {};
+  const gender = genderTag(p.gender);
+  if (gender) tags.gender = [gender];
+  if (category === "athletes") {
+    const teams = [...new Set(p.spells.map((s) => s.team))].filter((t) => label(t) && isSeniorTeam(label(t)));
+    if (teams.length) tags.team = teams.map(label);
+    // Clubs' leagues, leaving out one-season items ("2019 J1 League").
+    const leagues = [...new Set(teams.flatMap((t) => d.get(t)?.leagues ?? []))].map(label).filter((l) => l && !/^\d{4}/.test(l));
+    if (leagues.length) tags.league = leagues;
+    const positions = [...new Set(p.positions.map((q) => positionLabel(label(q), sport)).filter((x): x is string => !!x))].slice(0, 2);
+    if (positions.length) tags.position = positions;
+    // Only club spells count: national and Davis Cup teams say little about when someone played.
+    const decades = decadesPlayed(
+      p.spells.filter((s) => d.get(s.team)?.leagues.length),
+      p.born,
+      new Date().getUTCFullYear(),
+    );
+    if (decades.length) tags.decade = decades;
+  } else {
+    const groups = p.groups.filter((g) => (d.get(g)?.types ?? []).some((t) => MUSICAL_GROUP.test(label(t)))).map(label).filter(Boolean);
+    if (groups.length) tags.group = groups;
+    const genres = genreBuckets(p.genres.map(label));
+    if (genres.length) tags.genre = genres;
   }
-  return out;
+  return tags;
 }
 
 /** Where a photo key ("faces/abc-1234.webp") lives on disk before upload. */
@@ -342,34 +373,80 @@ async function saveWebp(id: string, input: Buffer): Promise<string> {
   return key;
 }
 
+/** Imported people must be adults: a full birth date at least 18 years ago, or a birth year 19 or more years ago. */
+function isAdult(p: Person, cutoff: string) {
+  if (p.birthDate) return p.birthDate.toISOString().slice(0, 10) <= cutoff;
+  return p.born !== null && p.born < Number(cutoff.slice(0, 4));
+}
+
+type Entry = { key: string; category: Category; korean: boolean | null; niches?: string[]; sport?: string; person: Person };
+
 async function main() {
   mkdirSync(OUT_DIR, { recursive: true });
   const existing: Face[] = existsSync(OUT_JSON) ? JSON.parse(readFileSync(OUT_JSON, "utf8")) : [];
   const byQid = new Map(existing.map((f) => [f.qid, f]));
+  const imported: Imported[] = existsSync(IMPORT) ? JSON.parse(readFileSync(IMPORT, "utf8")) : [];
   const failures: string[] = [];
 
-  console.log(`Looking up ${ROSTER.length} people on Wikidata…`);
-  const people = await resolveAll(ROSTER.map((r) => r.title), failures);
+  console.log(`Looking up ${roster.length} hand-picked people and ${imported.length} imported people on Wikidata…`);
+  const fromRoster = await resolveTitles(
+    roster.map((r) => r.title),
+    failures,
+  );
+  const fromImport = await resolveIds(imported, failures);
 
-  const described = await describeAll([...new Set([...people.values()].flatMap((p) => [...p.countries, ...p.sports]))]);
-
-  const needInfo = [...new Set([...people.values()].filter((p) => !byQid.has(p.qid)).map((p) => p.file))];
-  console.log(`Reading licences for ${needInfo.length} photos on Commons…`);
-  const infos = await imageInfoAll(needInfo);
-
-  const out: Face[] = [];
+  // The hand-picked roster first: it wins when someone is in both.
+  const entries: Entry[] = [];
   const seen = new Set<string>();
+  for (const r of roster) {
+    const person = fromRoster.get(r.title);
+    if (!person || seen.has(person.qid)) continue;
+    seen.add(person.qid);
+    entries.push({ key: r.title, category: r.category, korean: !!r.korean, person });
+  }
+  const cutoff = adultCutoff();
+  let minors = 0;
+  for (const i of imported) {
+    const person = fromImport.get(i.qid);
+    if (!person || seen.has(person.qid)) continue;
+    seen.add(person.qid);
+    if (!isAdult(person, cutoff)) {
+      minors++;
+      continue;
+    }
+    entries.push({ key: i.name, category: i.category, korean: null, niches: i.niches, sport: i.sport, person });
+  }
+
+  console.log("Reading countries, teams, leagues, groups and genres…");
+  const people = entries.map((e) => e.person);
+  const d = await describeAll([...new Set(people.flatMap((p) => [...p.countries, ...p.sports, ...p.spells.map((s) => s.team), ...p.positions, ...p.groups, ...p.genres, ...p.jobs]))]);
+  // Second round: the leagues teams play in, and what kind of thing each group is.
+  const more = [...new Set([...d.values()].flatMap((x) => [...x.leagues]).concat(people.flatMap((p) => p.groups.flatMap((g) => d.get(g)?.types ?? []))))].filter((q) => !d.has(q));
+  for (const [k, v] of await describeAll(more)) d.set(k, v);
+
+  const usable = entries.filter((e) => {
+    const bad = e.person.jobs.map((q) => d.get(q)?.label ?? "").find((l) => EXCLUDED_JOB.test(l));
+    if (bad) failures.push(`${e.key}: left out (${bad})`);
+    return !bad;
+  });
+
+  const needInfo = [...new Set(usable.filter((e) => !byQid.has(e.person.qid)).map((e) => e.person.file))];
+  console.log(`Reading licences for ${needInfo.length} new photos on Commons…`);
+  const infos = await imageInfoAll(needInfo, WIDTH);
+
+  // With --no-roster, faces not looked up this run stay exactly as they were.
+  const out: Face[] = NO_ROSTER ? existing.filter((f) => !usable.some((e) => e.person.qid === f.qid)) : [];
   const save = () => {
-    const sorted = [...out].sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name));
+    const sorted = [...out].sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name) || a.qid.localeCompare(b.qid));
     writeFileSync(OUT_JSON, `${JSON.stringify(sorted, null, 1)}\n`);
   };
 
   let downloaded = 0;
+  let repaired = 0;
   let converted = 0;
-  for (const entry of ROSTER) {
-    const person = people.get(entry.title);
-    if (!person || seen.has(person.qid)) continue;
-    seen.add(person.qid);
+  let deferred = 0;
+  for (const e of usable) {
+    const person = e.person;
     const id = createHash("sha1").update(`whos-that:${person.qid}`).digest("hex").slice(0, 12);
     const prior = byQid.get(person.qid);
     let image = prior?.image;
@@ -380,47 +457,81 @@ async function main() {
         image = await saveWebp(id, readFileSync(localPath(prior.image)));
         unlinkSync(localPath(prior.image));
         converted++;
-      } else if (!prior) {
-        const info = infos.get(person.file);
-        if (!info) throw new Error("no licence information");
-        if ("error" in info) throw new Error(info.error);
-        const res = await get(info.thumb);
+      } else if ((!prior || (REPAIR && !existsSync(localPath(prior.image)))) && downloaded + repaired >= MAX_NEW) {
+        // Over this run's --max: new people wait for the next run, missing photos stay missing.
+        if (!prior) {
+          deferred++;
+          continue;
+        }
+      } else if (!prior || (REPAIR && !existsSync(localPath(prior.image)))) {
+        let thumb: string;
+        if (prior) {
+          // Repair: the same Commons file the credit points to.
+          const file = decodeURIComponent(prior.credit.source.replace(/^.*\/File:/, "")).replace(/_/g, " ");
+          const info = (await imageInfoAll([file], WIDTH)).get(file);
+          if (!info || "error" in info) throw new Error(`can't repair photo: ${info && "error" in info ? info.error : "not found"}`);
+          thumb = info.thumb;
+        } else {
+          const info = infos.get(person.file);
+          if (!info) throw new Error("no licence information");
+          if ("error" in info) throw new Error(info.error);
+          thumb = info.thumb;
+          credit = info.credit;
+        }
+        const res = await get(thumb, {}, "image/*");
         image = await saveWebp(id, Buffer.from(await res.arrayBuffer()));
-        credit = info.credit;
-        downloaded++;
-        if (downloaded % 10 === 0) {
-          console.log(`  ${downloaded} photos downloaded`);
+        if (prior) repaired++;
+        else downloaded++;
+        if ((downloaded + repaired) % 25 === 0) {
+          console.log(`  ${downloaded + repaired} photos downloaded`);
           save();
         }
         await sleep(700);
       }
-      out.push({
+      const korean = e.korean ?? person.countries.map((q) => d.get(q)?.iso).find(Boolean) === "kr";
+      // The niche's sport when Wikidata lists it too (a footballer who also lists cricket stays a footballer),
+      // else the first sport Wikidata lists, else the niche's.
+      const sports = person.sports.map((q) => SPORT[d.get(q)?.label ?? ""]).filter(Boolean);
+      const sport = e.category === "athletes" ? ((e.sport && sports.includes(e.sport) ? e.sport : sports[0]) ?? e.sport ?? null) : null;
+      const face: Face = {
         id,
         qid: person.qid,
         name: person.name,
         aliases: person.aliases,
-        category: entry.category,
-        korean: !!entry.korean,
+        category: e.category,
+        korean,
         image: image!,
         credit: credit!,
-        region: regionFor(!!entry.korean, person.countries.map((q) => described.get(q) ?? { iso: "", continents: [] })),
-        country: person.countries.map((q) => described.get(q)?.iso).find(Boolean) ?? "",
+        region: regionFor(korean, person.countries.map((q) => d.get(q) ?? { iso: "", continents: [] })),
+        country: person.countries.map((q) => d.get(q)?.iso).find(Boolean) ?? "",
         born: person.born,
-        sport: entry.category === "athletes" ? (person.sports.map((q) => SPORT[described.get(q)?.label ?? ""]).find(Boolean) ?? null) : null,
+        sport,
         fame: person.fame,
         ...FIXES[person.name],
         status: prior?.status ?? "unreviewed",
-      });
-    } catch (e) {
-      failures.push(`${entry.title}: ${(e as Error).message}`);
+      };
+      face.tags = tagsFor(person, e.category, face.sport, d);
+      if (e.niches) face.niches = e.niches;
+      out.push(face);
+    } catch (err) {
+      failures.push(`${e.key}: ${(err as Error).message}`);
     }
   }
 
-  const unmapped = [...new Set([...people.values()].flatMap((p) => p.sports.map((q) => described.get(q)?.label ?? q)))].filter((l) => !SPORT[l]);
+  const unmapped = [...new Set(usable.filter((e) => e.category === "athletes").flatMap((e) => e.person.sports.map((q) => d.get(q)?.label ?? q)))].filter((l) => !SPORT[l]);
   if (unmapped.length) console.log(`Sports not in the SPORT map: ${unmapped.join(", ")}`);
   save();
-  console.log(`\n${out.length} faces written to ${OUT_JSON} (${downloaded} new photos, ${converted} converted to WebP)`);
-  if (failures.length) console.log(`\n${failures.length} skipped:\n  ${failures.join("\n  ")}`);
+  const per = new Map<string, number>();
+  for (const f of out) per.set(f.category, (per.get(f.category) ?? 0) + 1);
+  console.log(`\n${out.length} faces written to ${OUT_JSON} (${downloaded} new photos, ${repaired} repaired, ${converted} converted to WebP)`);
+  console.log(`By category: ${[...per].map(([c, n]) => `${c} ${n}`).join(", ")}`);
+  if (deferred) console.log(`${deferred} new people left for the next run (--max ${MAX_NEW}).`);
+  if (minors) console.log(`${minors} imported people left out: under 18, or birth date too vague to tell.`);
+  const licence = failures.filter((f) => f.includes("licence")).length;
+  if (failures.length) {
+    console.log(`\n${failures.length} skipped (${licence} for their photo's licence):`);
+    console.log(`  ${failures.slice(0, 60).join("\n  ")}${failures.length > 60 ? `\n  … and ${failures.length - 60} more` : ""}`);
+  }
 }
 
 main();

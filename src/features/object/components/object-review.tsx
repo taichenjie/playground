@@ -42,7 +42,7 @@ export function ObjectReview() {
         (p) =>
           (!category || p.categories.includes(category)) &&
           (show === "all"
-            ? p.status !== "rejected"
+            ? p.playing
             : show === "failed"
               ? !p.checks.passed && p.status === "unreviewed"
               : show === "reported"

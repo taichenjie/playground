@@ -168,11 +168,15 @@ export function Menu({
                   <Chip on={!picked.length} onClick={() => set({ ...choice, facets: { ...choice.facets, [f.id]: [] } })}>
                     {f.anyLabel}
                   </Chip>
-                  {optionsFor(setup, f.id, n).map((o) => (
-                    <Chip key={o.id} on={picked.includes(o.id)} n={n ? (n[o.id] ?? 0) : undefined} title={o.note} onClick={() => toggle(f.id, o.id)}>
-                      {o.label}
-                    </Chip>
-                  ))}
+                  {f.top ? (
+                    <BigFacet options={optionsFor(setup, f.id, n)} top={f.top} picked={picked} counts={n} label={f.label} onToggle={(v) => toggle(f.id, v)} />
+                  ) : (
+                    optionsFor(setup, f.id, n).map((o) => (
+                      <Chip key={o.id} on={picked.includes(o.id)} n={n ? (n[o.id] ?? 0) : undefined} title={o.note} onClick={() => toggle(f.id, o.id)}>
+                        {o.label}
+                      </Chip>
+                    ))
+                  )}
                 </FilterRow>
               );
             })}
@@ -247,5 +251,60 @@ export function Menu({
         )}
       </section>
     </div>
+  );
+}
+
+/**
+ * A facet with hundreds of values (teams, leagues, groups): the biggest few
+ * as chips, anything already picked, and a search box for the rest.
+ */
+function BigFacet({
+  options,
+  top,
+  picked,
+  counts,
+  label,
+  onToggle,
+}: {
+  options: { id: string; label: string; note?: string }[];
+  top: number;
+  picked: string[];
+  counts?: Record<string, number>;
+  label: string;
+  onToggle: (value: string) => void;
+}) {
+  const [search, setSearch] = useState("");
+  const [open, setOpen] = useState(false);
+  const live = options.filter((o) => picked.includes(o.id) || !counts || (counts[o.id] ?? 0) > 0);
+  const q = search.trim().toLowerCase();
+  const shown = q
+    ? live.filter((o) => o.label.toLowerCase().includes(q)).slice(0, 30)
+    : [...live.filter((o) => picked.includes(o.id)), ...live.filter((o) => !picked.includes(o.id)).slice(0, Math.max(0, top - picked.length))];
+  const rest = live.length - shown.length;
+  return (
+    <>
+      {shown.map((o) => (
+        <Chip key={o.id} on={picked.includes(o.id)} n={counts ? (counts[o.id] ?? 0) : undefined} title={o.note} onClick={() => onToggle(o.id)}>
+          {o.label}
+        </Chip>
+      ))}
+      {open ? (
+        <input
+          type="search"
+          autoFocus
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder={`Find a ${label.toLowerCase()}…`}
+          aria-label={`Find a ${label.toLowerCase()}`}
+          className="brut-sm min-w-0 rounded-full bg-paper px-3.5 py-1.5 text-sm font-bold"
+        />
+      ) : (
+        rest > 0 && (
+          <button type="button" onClick={() => setOpen(true)} className="rounded-full px-3 py-1.5 font-mono text-xs font-bold underline">
+            + {rest} more · search
+          </button>
+        )
+      )}
+    </>
   );
 }
