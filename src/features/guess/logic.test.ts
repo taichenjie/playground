@@ -229,3 +229,54 @@ describe("round length", () => {
     assert.equal(parseChallenge(new URLSearchParams(`vs=${ids.join(".")}`))?.ids.length, 20);
   });
 });
+
+describe("themed picker", async () => {
+  const { searchOptions, quickPicksFor, themeOf } = await import("./logic.ts");
+  const { SETUPS } = await import("./setups.ts");
+  const themed = {
+    ...SETUPS.country,
+    facets: [
+      {
+        id: "category",
+        label: "Category",
+        anyLabel: "All",
+        options: [
+          { id: "kitchen", label: "Kitchen & cooking" },
+          { id: "tools", label: "Tools", note: "Car, garden and workshop" },
+          { id: "pets", label: "Pets" },
+        ],
+      },
+    ],
+    themes: [
+      { id: "home", label: "Home", icon: "🏠", facet: "category", values: ["kitchen", "pets"] },
+      { id: "work", label: "Work", icon: "🔧", facet: "category", values: ["tools"] },
+    ],
+    quickPicks: ["a", "b", "c", "d", "e", "f"].map((l) => ({ label: l, query: `category=${l}` })),
+  };
+
+  it("finds options by the start of a word in their label, note or theme", () => {
+    assert.deepEqual(searchOptions(themed, "kit").map((o) => o.id), ["kitchen"]);
+    assert.deepEqual(searchOptions(themed, "COOK").map((o) => o.id), ["kitchen"]);
+    assert.deepEqual(searchOptions(themed, "garden").map((o) => o.id), ["tools"]);
+    assert.deepEqual(searchOptions(themed, "home").map((o) => o.id).sort(), ["kitchen", "pets"]);
+    assert.deepEqual(searchOptions(themed, "zebra"), []);
+    assert.deepEqual(searchOptions(themed, "  "), []);
+  });
+
+  it("ranks label matches above theme matches", () => {
+    const withHomePets = { ...themed, themes: [{ id: "x", label: "Pets corner", icon: "", facet: "category", values: ["kitchen"] }] };
+    assert.equal(searchOptions(withHomePets, "pets")[0].id, "pets");
+  });
+
+  it("rotates quick picks by day and wraps around", () => {
+    assert.deepEqual(quickPicksFor(themed, 0).map((p) => p.label), ["a", "b", "c", "d"]);
+    assert.deepEqual(quickPicksFor(themed, 1).map((p) => p.label), ["e", "f", "a", "b"]);
+    assert.deepEqual(quickPicksFor(themed, 0, 4, 4).map((p) => p.label), ["e", "f", "a", "b"]);
+    assert.equal(quickPicksFor({ ...themed, quickPicks: undefined }, 3).length, 0);
+  });
+
+  it("knows which theme a value is in", () => {
+    assert.equal(themeOf(themed, "category", "tools")?.id, "work");
+    assert.equal(themeOf(themed, "category", "nope"), undefined);
+  });
+});

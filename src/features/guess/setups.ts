@@ -25,6 +25,15 @@ export type FacetSetup = {
   options?: FacetOption[];
 };
 
+/**
+ * A theme in the picker: an icon card that opens to a group of one facet's
+ * values (Guess the Object's "Home" opens to Kitchen, Bathroom, Furniture…).
+ */
+export type ThemeSetup = { id: string; label: string; icon: string; facet: string; values: string[] };
+
+/** A ready-made mix in the picker, e.g. "Desserts from Japan". `query` is a choiceQuery link form ("type=desserts&cuisine=japanese"). */
+export type QuickPick = { label: string; query: string };
+
 export type GuessSetup = {
   slug: GuessSlug;
   /** Full name, e.g. "Guess the Athlete". */
@@ -45,6 +54,13 @@ export type GuessSetup = {
   unfiltered?: { facet: string; add: FacetFilter }[];
   /** Filters offered in free play, in menu order. */
   facets: FacetSetup[];
+  /**
+   * The picker that never overwhelms: a big Play button (random mix), a few
+   * rotating quick picks, icon themes that open to their categories, and a
+   * search over every filter. Left out, the menu lists every filter as chips.
+   */
+  themes?: ThemeSetup[];
+  quickPicks?: QuickPick[];
   /** A round with no filters, in words ("Whole world"); "Everyone" if left out. */
   allLabel?: string;
   /**

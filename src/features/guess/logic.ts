@@ -203,6 +203,63 @@ export function optionsFor(setup: GuessSetup, facet: string, counts: Record<stri
     .map(([id]) => ({ id, label: id }));
 }
 
+/* ---------- The themed picker ---------- */
+
+/** A filter choice the picker can offer: one value of one facet. */
+export type PickOption = FacetOption & { facet: string };
+
+const fold = (s: string) =>
+  s
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+
+/**
+ * Search over every filter a section offers: a value matches when each typed
+ * word starts a word of its label, note or theme ("kit" finds Kitchen &
+ * cooking; "home" finds everything in the Home theme). Best matches first,
+ * at most `limit`.
+ */
+export function searchOptions(setup: GuessSetup, text: string, counts: Record<string, Record<string, number>> = {}, limit = 12): PickOption[] {
+  const words = fold(text).split(" ").filter(Boolean);
+  if (!words.length) return [];
+  const out: { o: PickOption; score: number }[] = [];
+  for (const f of setup.facets) {
+    for (const o of optionsFor(setup, f.id, counts[f.id])) {
+      const theme = setup.themes?.find((t) => t.facet === f.id && t.values.includes(o.id))?.label ?? "";
+      const label = fold(o.label).split(" ");
+      const rest = fold(`${o.note ?? ""} ${theme} ${f.label}`).split(" ");
+      let score = 0;
+      for (const w of words) {
+        if (label.some((x) => x.startsWith(w))) score += label[0].startsWith(w) ? 3 : 2;
+        else if (rest.some((x) => x.startsWith(w))) score += 1;
+        else {
+          score = -1;
+          break;
+        }
+      }
+      if (score > 0) out.push({ o: { ...o, facet: f.id }, score });
+    }
+  }
+  return out
+    .sort((a, b) => b.score - a.score || a.o.label.localeCompare(b.o.label))
+    .slice(0, limit)
+    .map((x) => x.o);
+}
+
+/** The quick picks on show: `n` of the section's, rotating each day (and with `shift`, on every refresh of the menu). */
+export function quickPicksFor(setup: GuessSetup, day: number, n = 4, shift = 0) {
+  const all = setup.quickPicks ?? [];
+  if (all.length <= n) return all;
+  const start = (((day * n + shift) % all.length) + all.length) % all.length;
+  return Array.from({ length: n }, (_, i) => all[(start + i) % all.length]);
+}
+
+/** The theme a facet value belongs to, if any. */
+export const themeOf = (setup: GuessSetup, facet: string, value: string) => setup.themes?.find((t) => t.facet === facet && t.values.includes(value));
+
 /* ---------- Challenge links ---------- */
 
 /**
