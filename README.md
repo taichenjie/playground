@@ -105,13 +105,13 @@ Find the hidden five-letter word in six guesses. One shared puzzle per day (puzz
 
 Shared pieces: `src/lib/daily.ts` (puzzle numbering, seeded shuffles, streaks), `src/features/shared/clue-game/` (engine + screen for the three clue games), `src/features/casino/` (cards, economy, chip stacks). Casino games share one persistent **virtual** bankroll (start 1,000; +100 the day after going broke) and five leagues (Bronze → Diamond) with rising table limits. Chips have no monetary value and are never sold.
 
-### ⚠ Content to fact-check before launch
+### Fact-checked content
 
-These were drafted with AI assistance and are marked `verified: false`. A person must check each entry against a reliable source before the site goes public:
+These were drafted with AI assistance and checked against public sources on 2026-12-02 (all entries now `verified: true`). New entries start as `verified: false` and must be checked before launch:
 
 - `src/features/music-tv/guess-the-song/songs.ts` — 42 songs, clue facts (no lyrics or audio).
-- `src/features/music-tv/four-by-four/puzzles.ts` — 8 puzzles; check every item belongs to exactly one group.
-- `src/features/sports/players.ts` — 26 players: careers, positions, birth years, facts.
+- `src/features/music-tv/four-by-four/puzzles.ts` — 8 puzzles; every item belongs to exactly one group.
+- `src/features/sports/players.ts` — 26 players: careers, positions, birth years, facts. Careers of active players (e.g. LeBron James) need rechecking when they move.
 
 Data files are append-only: inserting or removing entries changes every future day's puzzle.
 

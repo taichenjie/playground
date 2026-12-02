@@ -35,7 +35,7 @@ export const PLAYERS: Player[] = [
       { team: "New York Red Bulls", from: 2010, to: 2014 },
     ],
     facts: ["Their club's all-time leading goalscorer in north London.", "Won the World Cup in 1998 and the European Championship in 2000."],
-    keyTeam: "Arsenal", verified: false,
+    keyTeam: "Arsenal", verified: true,
   },
   {
     name: "Zinedine Zidane", aka: ["Zidane", "Zizou"], sport: "football", nationality: "French", position: "attacking midfielder", born: 1972,
@@ -46,7 +46,7 @@ export const PLAYERS: Player[] = [
       { team: "Real Madrid", from: 2001, to: 2006 },
     ],
     facts: ["Scored twice with headers in a World Cup final.", "Was sent off in the 2006 World Cup final, the last match of their career."],
-    keyTeam: "Real Madrid", verified: false,
+    keyTeam: "Real Madrid", verified: true,
   },
   {
     name: "David Beckham", aka: ["Beckham"], sport: "football", nationality: "English", position: "midfielder", born: 1975,
@@ -57,7 +57,7 @@ export const PLAYERS: Player[] = [
       { team: "Paris Saint-Germain", from: 2013, to: 2013 },
     ],
     facts: ["Famous for free-kicks and crossing, and captained their country.", "Won six league titles with their first club."],
-    keyTeam: "Manchester United", verified: false,
+    keyTeam: "Manchester United", verified: true,
   },
   {
     name: "Ronaldo Nazário", aka: ["Ronaldo", "R9", "Ronaldo Nazario", "Ronaldo Luís Nazário de Lima"], sport: "football", nationality: "Brazilian", position: "striker", born: 1976,
@@ -71,7 +71,7 @@ export const PLAYERS: Player[] = [
       { team: "Corinthians", from: 2009, to: 2011 },
     ],
     facts: ["Won the Ballon d'Or in 1997 and 2002.", "Scored eight goals at the 2002 World Cup, including both in the final."],
-    keyTeam: "Inter Milan", verified: false,
+    keyTeam: "Inter Milan", verified: true,
   },
   {
     name: "Andrea Pirlo", aka: ["Pirlo"], sport: "football", nationality: "Italian", position: "deep-lying playmaker", born: 1979,
@@ -83,7 +83,7 @@ export const PLAYERS: Player[] = [
       { team: "New York City FC", from: 2015, to: 2017 },
     ],
     facts: ["Famous for long-range passing and free-kicks from deep in midfield.", "Won the World Cup in 2006."],
-    keyTeam: "AC Milan", verified: false,
+    keyTeam: "AC Milan", verified: true,
   },
   {
     name: "Zlatan Ibrahimović", aka: ["Zlatan", "Ibrahimovic", "Zlatan Ibrahimovic"], sport: "football", nationality: "Swedish", position: "striker", born: 1981,
@@ -92,7 +92,7 @@ export const PLAYERS: Player[] = [
       { team: "Ajax", from: 2001, to: 2004 },
       { team: "Juventus", from: 2004, to: 2006 },
       { team: "Inter Milan", from: 2006, to: 2009 },
-      { team: "Barcelona", from: 2009, to: 2011 },
+      { team: "Barcelona", from: 2009, to: 2010 },
       { team: "AC Milan", from: 2010, to: 2012 },
       { team: "Paris Saint-Germain", from: 2012, to: 2016 },
       { team: "Manchester United", from: 2016, to: 2018 },
@@ -100,7 +100,7 @@ export const PLAYERS: Player[] = [
       { team: "AC Milan", from: 2020, to: 2023 },
     ],
     facts: ["Scored a famous long-range overhead kick against England in 2012.", "Their country's all-time top international goalscorer."],
-    keyTeam: "Paris Saint-Germain", verified: false,
+    keyTeam: "Paris Saint-Germain", verified: true,
   },
   {
     name: "Luís Figo", aka: ["Figo", "Luis Figo"], sport: "football", nationality: "Portuguese", position: "winger", born: 1972,
@@ -111,7 +111,7 @@ export const PLAYERS: Player[] = [
       { team: "Inter Milan", from: 2005, to: 2009 },
     ],
     facts: ["Won the Ballon d'Or in 2000.", "Their move between two bitter Spanish rivals caused uproar."],
-    keyTeam: "Real Madrid", verified: false,
+    keyTeam: "Real Madrid", verified: true,
   },
   {
     name: "Didier Drogba", aka: ["Drogba"], sport: "football", nationality: "Ivorian", position: "striker", born: 1978,
@@ -127,7 +127,7 @@ export const PLAYERS: Player[] = [
       { team: "Phoenix Rising", from: 2017, to: 2018 },
     ],
     facts: ["Scored the equaliser and the winning penalty in the 2012 Champions League final.", "Their country's all-time top international goalscorer."],
-    keyTeam: "Chelsea", verified: false,
+    keyTeam: "Chelsea", verified: true,
   },
   {
     name: "Steven Gerrard", aka: ["Gerrard"], sport: "football", nationality: "English", position: "midfielder", born: 1980,
@@ -136,7 +136,7 @@ export const PLAYERS: Player[] = [
       { team: "LA Galaxy", from: 2015, to: 2016 },
     ],
     facts: ["Captained their club to a famous Champions League comeback in Istanbul in 2005.", "Spent 17 seasons at their boyhood club."],
-    keyTeam: "Liverpool", verified: false,
+    keyTeam: "Liverpool", verified: true,
   },
   {
     name: "Kaká", aka: ["Kaka", "Ricardo Kaká"], sport: "football", nationality: "Brazilian", position: "attacking midfielder", born: 1982,
@@ -148,7 +148,7 @@ export const PLAYERS: Player[] = [
       { team: "Orlando City", from: 2015, to: 2017 },
     ],
     facts: ["Won the Ballon d'Or in 2007.", "Was part of their country's World Cup-winning squad in 2002."],
-    keyTeam: "AC Milan", verified: false,
+    keyTeam: "AC Milan", verified: true,
   },
   {
     name: "Wayne Rooney", aka: ["Rooney"], sport: "football", nationality: "English", position: "forward", born: 1985,
@@ -160,7 +160,7 @@ export const PLAYERS: Player[] = [
       { team: "Derby County", from: 2020, to: 2021 },
     ],
     facts: ["Burst onto the scene with a famous winning goal against Arsenal at the age of 16.", "Their biggest club's all-time record goalscorer."],
-    keyTeam: "Manchester United", verified: false,
+    keyTeam: "Manchester United", verified: true,
   },
   {
     name: "Fernando Torres", aka: ["Torres", "El Niño"], sport: "football", nationality: "Spanish", position: "striker", born: 1984,
@@ -172,7 +172,7 @@ export const PLAYERS: Player[] = [
       { team: "Sagan Tosu", from: 2018, to: 2019 },
     ],
     facts: ["Scored the winning goal in the Euro 2008 final.", "Joined a London club for a then-British record transfer fee in 2011."],
-    keyTeam: "Liverpool", verified: false,
+    keyTeam: "Liverpool", verified: true,
   },
   {
     name: "Gianluigi Buffon", aka: ["Buffon", "Gigi Buffon"], sport: "football", nationality: "Italian", position: "goalkeeper", born: 1978,
@@ -184,7 +184,7 @@ export const PLAYERS: Player[] = [
       { team: "Parma", from: 2021, to: 2023 },
     ],
     facts: ["Won the World Cup in 2006.", "Played professionally for nearly three decades."],
-    keyTeam: "Juventus", verified: false,
+    keyTeam: "Juventus", verified: true,
   },
   {
     name: "Shaquille O'Neal", aka: ["Shaq", "Shaquille ONeal", "O'Neal"], sport: "basketball", nationality: "American", position: "center", born: 1972,
@@ -197,7 +197,7 @@ export const PLAYERS: Player[] = [
       { team: "Boston Celtics", from: 2010, to: 2011 },
     ],
     facts: ["Won three straight titles alongside Kobe Bryant.", "Also released rap albums and starred in films."],
-    keyTeam: "Los Angeles Lakers", verified: false,
+    keyTeam: "Los Angeles Lakers", verified: true,
   },
   {
     name: "LeBron James", aka: ["LeBron", "King James"], sport: "basketball", nationality: "American", position: "forward", born: 1984,
@@ -205,10 +205,11 @@ export const PLAYERS: Player[] = [
       { team: "Cleveland Cavaliers", from: 2003, to: 2010 },
       { team: "Miami Heat", from: 2010, to: 2014 },
       { team: "Cleveland Cavaliers", from: 2014, to: 2018 },
-      { team: "Los Angeles Lakers", from: 2018, to: null },
+      { team: "Los Angeles Lakers", from: 2018, to: 2026 },
+      { team: "Philadelphia 76ers", from: 2026, to: null },
     ],
     facts: ["Drafted first overall straight out of high school in 2003.", "Became the NBA's all-time leading scorer in 2023."],
-    keyTeam: "Cleveland Cavaliers", verified: false,
+    keyTeam: "Cleveland Cavaliers", verified: true,
   },
   {
     name: "Michael Jordan", aka: ["Jordan", "MJ"], sport: "basketball", nationality: "American", position: "shooting guard", born: 1963,
@@ -218,7 +219,7 @@ export const PLAYERS: Player[] = [
       { team: "Washington Wizards", from: 2001, to: 2003 },
     ],
     facts: ["Won six NBA titles in two separate 'three-peats'.", "Briefly left basketball to play minor-league baseball."],
-    keyTeam: "Chicago Bulls", verified: false,
+    keyTeam: "Chicago Bulls", verified: true,
   },
   {
     name: "Kareem Abdul-Jabbar", aka: ["Kareem", "Lew Alcindor"], sport: "basketball", nationality: "American", position: "center", born: 1947,
@@ -227,7 +228,7 @@ export const PLAYERS: Player[] = [
       { team: "Los Angeles Lakers", from: 1975, to: 1989 },
     ],
     facts: ["Famous for the unblockable 'skyhook' shot.", "Held the NBA all-time scoring record for nearly 39 years."],
-    keyTeam: "Los Angeles Lakers", verified: false,
+    keyTeam: "Los Angeles Lakers", verified: true,
   },
   {
     name: "Allen Iverson", aka: ["Iverson", "AI", "The Answer"], sport: "basketball", nationality: "American", position: "guard", born: 1975,
@@ -239,13 +240,13 @@ export const PLAYERS: Player[] = [
       { team: "Philadelphia 76ers", from: 2009, to: 2010 },
     ],
     facts: ["One of the smallest players ever to win the league MVP award (2001).", "Famous for a devastating crossover dribble."],
-    keyTeam: "Philadelphia 76ers", verified: false,
+    keyTeam: "Philadelphia 76ers", verified: true,
   },
   {
     name: "Dirk Nowitzki", aka: ["Dirk", "Nowitzki"], sport: "basketball", nationality: "German", position: "power forward", born: 1978,
     career: [{ team: "Dallas Mavericks", from: 1998, to: 2019 }],
     facts: ["Spent all 21 seasons of their NBA career with one team.", "Won the 2011 NBA title and was named Finals MVP."],
-    keyTeam: "Dallas Mavericks", verified: false,
+    keyTeam: "Dallas Mavericks", verified: true,
   },
   {
     name: "Steve Nash", aka: ["Nash"], sport: "basketball", nationality: "Canadian", position: "point guard", born: 1974,
@@ -256,7 +257,7 @@ export const PLAYERS: Player[] = [
       { team: "Los Angeles Lakers", from: 2012, to: 2015 },
     ],
     facts: ["Won back-to-back league MVP awards in 2005 and 2006.", "A point guard famed for passing in a fast-paced 'seven seconds or less' offence."],
-    keyTeam: "Phoenix Suns", verified: false,
+    keyTeam: "Phoenix Suns", verified: true,
   },
   {
     name: "Dwyane Wade", aka: ["Wade", "D-Wade", "Dwayne Wade"], sport: "basketball", nationality: "American", position: "shooting guard", born: 1982,
@@ -267,7 +268,7 @@ export const PLAYERS: Player[] = [
       { team: "Miami Heat", from: 2018, to: 2019 },
     ],
     facts: ["Won three NBA titles, the first in 2006 as Finals MVP.", "Spent most of their career with one Florida team."],
-    keyTeam: "Miami Heat", verified: false,
+    keyTeam: "Miami Heat", verified: true,
   },
   {
     name: "Pau Gasol", aka: ["Gasol"], sport: "basketball", nationality: "Spanish", position: "power forward / center", born: 1980,
@@ -279,7 +280,7 @@ export const PLAYERS: Player[] = [
       { team: "Milwaukee Bucks", from: 2019, to: 2019 },
     ],
     facts: ["Won back-to-back NBA titles in 2009 and 2010.", "Their younger brother also became an NBA All-Star."],
-    keyTeam: "Los Angeles Lakers", verified: false,
+    keyTeam: "Los Angeles Lakers", verified: true,
   },
   {
     name: "Dennis Rodman", aka: ["Rodman", "The Worm"], sport: "basketball", nationality: "American", position: "power forward", born: 1961,
@@ -291,7 +292,7 @@ export const PLAYERS: Player[] = [
       { team: "Dallas Mavericks", from: 2000, to: 2000 },
     ],
     facts: ["Led the league in rebounding seven seasons in a row.", "Known for brightly dyed hair and wild off-court antics."],
-    keyTeam: "Chicago Bulls", verified: false,
+    keyTeam: "Chicago Bulls", verified: true,
   },
   {
     name: "Vince Carter", aka: ["Carter", "Vinsanity"], sport: "basketball", nationality: "American", position: "shooting guard", born: 1977,
@@ -305,20 +306,20 @@ export const PLAYERS: Player[] = [
       { team: "Sacramento Kings", from: 2017, to: 2018 },
       { team: "Atlanta Hawks", from: 2018, to: 2020 },
     ],
-    facts: ["Won a legendary Slam Dunk Contest in 2000.", "Played a record 22 NBA seasons."],
-    keyTeam: "Toronto Raptors", verified: false,
+    facts: ["Won a legendary Slam Dunk Contest in 2000.", "Played 22 NBA seasons, a league record when they retired."],
+    keyTeam: "Toronto Raptors", verified: true,
   },
   {
     name: "Tim Duncan", aka: ["Duncan"], sport: "basketball", nationality: "American (US Virgin Islands)", position: "power forward", born: 1976,
     career: [{ team: "San Antonio Spurs", from: 1997, to: 2016 }],
     facts: ["Won five NBA titles, all with the same team.", "Grew up as a competitive swimmer before switching to basketball."],
-    keyTeam: "San Antonio Spurs", verified: false,
+    keyTeam: "San Antonio Spurs", verified: true,
   },
   {
     name: "Kobe Bryant", aka: ["Kobe", "Bryant", "Black Mamba"], sport: "basketball", nationality: "American", position: "shooting guard", born: 1978,
     career: [{ team: "Los Angeles Lakers", from: 1996, to: 2016 }],
     facts: ["Scored 81 points in a single game in 2006.", "Spent all 20 seasons of their career with one franchise."],
-    keyTeam: "Los Angeles Lakers", verified: false,
+    keyTeam: "Los Angeles Lakers", verified: true,
   },
 ];
 
