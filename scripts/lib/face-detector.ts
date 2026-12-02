@@ -165,8 +165,8 @@ export function features(img: Pixels, f: HumanFace) {
   return { cheek, eyes, mouth };
 }
 
-/** Detects faces in an image file and summarises the main one for checkPhoto. */
-export async function measureFace(file: string): Promise<FaceMetrics & { detail?: unknown; box?: Box }> {
+/** Detects faces in an image (file path or bytes) and summarises the main one for checkPhoto. */
+export async function measureFace(file: string | Buffer): Promise<FaceMetrics & { detail?: unknown; box?: Box }> {
   if (!human) await loadFaceDetector();
   const { data, info } = await sharp(file).removeAlpha().raw().toBuffer({ resolveWithObject: true });
   const img: Pixels = { data, width: info.width, height: info.height };

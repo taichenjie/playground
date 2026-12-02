@@ -23,6 +23,7 @@ import { PEOPLE_RULES, checkPhoto, type PhotoMetrics } from "../src/lib/guess/qu
 import { SECTION, syncFaces, type StoredFace } from "../src/features/whos-that/library.ts";
 import { loadFaceDetector, measureFace } from "./lib/face-detector.ts";
 import { measure } from "./lib/photo-metrics.ts";
+import { getPhoto } from "./lib/photo-store.ts";
 
 const all = process.argv.includes("--all");
 const db = openDb(process.env.GUESS_DB_PATH ?? join("data", "guess.db"));
@@ -46,8 +47,9 @@ const reasons = new Map<string, number>();
 for (const [i, r] of todo.entries()) {
   let metrics: PhotoMetrics;
   try {
-    metrics = await measure(join("public", r.media));
-    metrics.face = await measureFace(join("public", r.media));
+    const photo = await getPhoto(r.media);
+    metrics = await measure(photo);
+    metrics.face = await measureFace(photo);
   } catch {
     tally.missingFile++;
     continue;
@@ -62,5 +64,5 @@ for (const [i, r] of todo.entries()) {
 }
 
 console.log(`\nChecked ${todo.length} photos: ${tally.passed} passed, ${tally.failed} failed, ${tally.pending} waiting on the face check.`);
-if (tally.missingFile) console.log(`${tally.missingFile} photo files not found locally (run npm run faces).`);
+if (tally.missingFile) console.log(`${tally.missingFile} photos not found locally or in R2 (run npm run faces -- --repair).`);
 if (reasons.size) console.log(`Reasons: ${[...reasons].map(([k, n]) => `${k} ×${n}`).join(", ")}`);

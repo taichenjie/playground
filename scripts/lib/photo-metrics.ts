@@ -7,7 +7,7 @@
 import sharp from "sharp";
 import type { PhotoMetrics } from "../../src/lib/guess/quality.ts";
 
-export async function measure(file: string): Promise<PhotoMetrics> {
+export async function measure(file: string | Buffer): Promise<PhotoMetrics> {
   const meta = await sharp(file).metadata();
   const grey = sharp(file).greyscale().resize({ width: 384 });
   const stats = await grey.clone().stats();

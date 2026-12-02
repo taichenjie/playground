@@ -17,7 +17,7 @@ An entertainment site of short games in Next.js 16 (App Router, cacheComponents,
 - **Going live:** nothing goes live and nothing is deployed without the user's explicit yes. The Guess people photos (`public/faces/`) are git-ignored and must reach Cloudflare R2 first.
 - **GitHub is the source of truth.** This folder is local and not backed up by OneDrive. At each finished milestone (checks passing), suggest committing and pushing the working branch so nothing important lives only on this laptop.
 - **Parallel sessions:** when two sessions write code at the same time, give each its own git worktree and branch, then merge. Two sessions must never edit this folder at the same time.
-- **Local-only data:** `public/faces/` (photos), `data/` (the Guess SQLite database and photo-check output) and `.env.local` are git-ignored and exist only on this machine. Photos are backed up by uploading them to R2 (`npm run faces:upload`); the database moves to hosted D1 or Turso at launch.
+- **Local-only data:** `data/` (the Guess SQLite database and photo-check output) and `.env.local` are git-ignored and exist only on this machine; the database moves to hosted D1 or Turso at launch. Guess photos live in the Cloudflare R2 bucket `playground-faces`: the photo scripts write straight to it (`scripts/lib/photo-store.ts`) and the site reads it through `NEXT_PUBLIC_FACES_BASE_URL`. `public/faces/` and `public/countries/` only hold photos not yet uploaded (`npm run faces:upload`).
 
 ## Working conventions
 

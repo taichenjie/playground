@@ -7,11 +7,11 @@
  *
  * For each person it looks them up on Wikidata, takes their portrait image
  * (P18) from Wikimedia Commons, keeps it only if the licence allows reuse
- * with credit, saves a compressed WebP copy to public/faces/ under a neutral
- * file name, records the credit, and works out the filter tags (teams,
- * leagues, positions, decades, groups, genres, gender; see
- * src/features/whos-that/tags.ts). `npm run faces:upload` then copies new
- * photos to Cloudflare R2.
+ * with credit, saves a compressed WebP copy under a neutral file name
+ * (straight to Cloudflare R2 when its keys are in .env.local, otherwise to
+ * public/faces/; see scripts/lib/photo-store.ts), records the credit, and
+ * works out the filter tags (teams, leagues, positions, decades, groups,
+ * genres, gender; see src/features/whos-that/tags.ts).
  *
  * Incremental and polite: lookups are batched (50 per request), downloads
  * go one at a time, and people already in faces.json keep their photo and
@@ -19,17 +19,18 @@
  *
  *   npm run faces                  everything new
  *   npm run faces -- --max 50      at most 50 new photos this run (a sample)
- *   npm run faces -- --repair      download again any photo missing from public/faces
+ *   npm run faces -- --repair      download again any photo missing from R2 (or public/faces)
  *   npm run faces -- --import x.json   use another import list (a hand-made sample)
  *   npm run faces -- --no-roster   skip the hand-picked roster this run (its faces stay as they are)
  */
 
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import sharp from "sharp";
 import { ROSTER, type Category } from "./faces-roster.ts";
 import { IMPORT_FILE, type Imported } from "./people-niches.ts";
 import { adultCutoff } from "./lib/niche-query.ts";
+import { hasPhoto, localPath, photoTarget, putPhoto } from "./lib/photo-store.ts";
 import {
   chunks,
   entities,
@@ -49,7 +50,6 @@ import {
 import { EXCLUDED_JOB, MUSICAL_GROUP, decadesPlayed, genderTag, genreBuckets, isSeniorTeam, positionLabel, type Tags } from "../src/features/whos-that/tags.ts";
 
 const OUT_JSON = "src/features/whos-that/faces.json";
-const OUT_DIR = "public/faces";
 /** Wikimedia only serves thumbnails at standard widths (250, 330, 500, 960 …). */
 const WIDTH = 500;
 /** Width of the stored WebP. */
@@ -357,9 +357,6 @@ function tagsFor(p: Person, category: Category, sport: string | null, d: Map<str
   return tags;
 }
 
-/** Where a photo key ("faces/abc-1234.webp") lives on disk before upload. */
-const localPath = (key: string) => `public/${key.replace(/^\//, "")}`;
-
 /**
  * Resizes and compresses a photo to WebP and stores it under a key that
  * includes a hash of its bytes, so a replaced photo gets a new URL and
@@ -369,7 +366,7 @@ async function saveWebp(id: string, input: Buffer): Promise<string> {
   const webp = await sharp(input).rotate().resize({ width: PHOTO_WIDTH, withoutEnlargement: true }).webp({ quality: 76 }).toBuffer();
   const hash = createHash("sha1").update(webp).digest("hex").slice(0, 8);
   const key = `faces/${id}-${hash}.webp`;
-  writeFileSync(localPath(key), webp);
+  await putPhoto(key, webp);
   return key;
 }
 
@@ -382,7 +379,7 @@ function isAdult(p: Person, cutoff: string) {
 type Entry = { key: string; category: Category; korean: boolean | null; niches?: string[]; sport?: string; person: Person };
 
 async function main() {
-  mkdirSync(OUT_DIR, { recursive: true });
+  console.log(photoTarget === "r2" ? "New photos go straight to R2." : "New photos go to public/faces (no R2 keys).");
   const existing: Face[] = existsSync(OUT_JSON) ? JSON.parse(readFileSync(OUT_JSON, "utf8")) : [];
   const byQid = new Map(existing.map((f) => [f.qid, f]));
   const imported: Imported[] = existsSync(IMPORT) ? JSON.parse(readFileSync(IMPORT, "utf8")) : [];
@@ -452,18 +449,20 @@ async function main() {
     let image = prior?.image;
     let credit = prior?.credit;
     try {
+      // Only --repair looks for missing photos (one lookup each), so plain runs stay quick.
+      const missing = !!prior && REPAIR && !(await hasPhoto(prior.image));
       if (prior && /\.(jpe?g|png)$/i.test(prior.image) && existsSync(localPath(prior.image))) {
         // One-off migration of early downloads to compressed WebP.
         image = await saveWebp(id, readFileSync(localPath(prior.image)));
         unlinkSync(localPath(prior.image));
         converted++;
-      } else if ((!prior || (REPAIR && !existsSync(localPath(prior.image)))) && downloaded + repaired >= MAX_NEW) {
+      } else if ((!prior || missing) && downloaded + repaired >= MAX_NEW) {
         // Over this run's --max: new people wait for the next run, missing photos stay missing.
         if (!prior) {
           deferred++;
           continue;
         }
-      } else if (!prior || (REPAIR && !existsSync(localPath(prior.image)))) {
+      } else if (!prior || missing) {
         let thumb: string;
         if (prior) {
           // Repair: the same Commons file the credit points to.

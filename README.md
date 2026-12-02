@@ -34,7 +34,7 @@ npm run dev      # start the dev server at http://localhost:3000
 | `npm run words`     | Regenerates the Word Guess dictionary from `answers.ts` + `word-list` |
 | `npm run check`     | Lint, type-check, test and build in one go           |
 | `npm run faces`     | Builds the people photo set for Guess the Celebrity and Guess the Athlete (see below) |
-| `npm run faces:upload` | Copies new people and country photos to Cloudflare R2 |
+| `npm run faces:upload` | Copies any photos left in `public/` to Cloudflare R2 |
 | `npm run countries` | Builds the Guess the Country photo set (see below)   |
 
 ## People photos (Guess the Celebrity, Athlete and YouTuber)
@@ -61,17 +61,19 @@ their labels before anything is pulled.
 1. `npm run people:import` runs the niches (5 to 40 minutes: the Wikidata
    query service is slow and rate-limited). Add `-- --only nba,tennis` to
    rerun some niches. Or add hand-picked people to `faces-roster.ts`.
-2. `npm run faces` looks everyone up, saves compressed WebP photos to
-   `public/faces/` (not committed), works out the filter tags (team, league,
+2. `npm run faces` looks everyone up, saves compressed WebP photos straight
+   to R2 (or to `public/faces/`, not committed, when `.env.local` has no R2
+   keys), works out the filter tags (team, league,
    position, decades played, group, genre, gender) and updates `faces.json`.
    Re-running only fetches new people. `-- --max 50` stops after 50 new
-   photos; `-- --repair` downloads any photo missing from `public/faces/`
-   again.
+   photos; `-- --repair` downloads any photo missing from R2 again.
 3. `npm run photos:check` runs the automatic photo checks (size, blur, one
-   clear face). Photos that pass play at once; the rest wait.
+   clear face), reading each photo from R2 when it isn't in `public/`. Photos that pass play at once; the rest wait.
 4. Open http://localhost:3000/guess/review while `npm run dev` runs to look
    at anything the checks flagged.
-5. `npm run faces:upload` copies new photos to Cloudflare R2.
+5. `npm run faces:upload` is only needed for photos saved to `public/`
+   (before R2 was set up, or with `PHOTOS_LOCAL=1`). See
+   `scripts/lib/photo-store.ts` for where photos go.
 
 ### Setting up Cloudflare R2 (one time)
 
@@ -92,9 +94,9 @@ their labels before anything is pulled.
    NEXT_PUBLIC_FACES_BASE_URL=https://faces.yourdomain.com
    ```
 
-5. Run `npm run faces:upload`, then set `NEXT_PUBLIC_FACES_BASE_URL` in the
-   hosting provider's environment variables too. Without it, photos are served
-   from `public/faces/`.
+5. From then on the photo scripts write straight to the bucket. Set
+   `NEXT_PUBLIC_FACES_BASE_URL` in the hosting provider's environment
+   variables too. Without it, photos are served from `public/`.
 
 Photo keys include a hash of the image, so they can be cached forever; a
 replaced photo gets a new key.
@@ -116,11 +118,12 @@ shows the continent with the last photo.
    the rest. Things shared by two countries (Niagara Falls, the euro) are
    skipped. Only freely licensed files are kept, with their credit, and each
    photo goes through the automatic checks plus a "no stranger's portrait"
-   check. Photos go to `public/countries/` (not committed) and their details
+   check, done in memory; only passing photos are stored. Photos go straight
+   to R2 (or `public/countries/` without R2 keys) and their details
    to `src/features/country/photos.json`. Re-running fills what's missing.
 2. Players can report a bad photo; three reports take it out of play.
    Setting a photo's `status` to `"rejected"` in `photos.json` removes it for good.
-3. `npm run faces:upload` copies new country photos to R2 as well.
+3. `npm run faces:upload` copies any country photos left in `public/` to R2.
 
 Commons rate-limits cloud machines, so run it on your own computer.
 

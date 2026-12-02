@@ -10,6 +10,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import sharp from "sharp";
+import { getPhoto } from "./photo-store.ts";
 
 const [which = "failed", countArg = "48", seedArg = "1"] = process.argv.slice(2);
 const db = new DatabaseSync(join("data", "guess.db"));
@@ -38,7 +39,7 @@ for (let page = 0; page * 48 < rows.length; page++) {
   const tiles = await Promise.all(
     batch.map(async (r, i) => {
       // Cropped the way the game shows it: a square from the top (object-cover, object-top).
-      const img = await sharp(join("public", r.media)).resize(CELL, CELL, { fit: "cover", position: "top" }).toBuffer();
+      const img = await sharp(await getPhoto(r.media)).resize(CELL, CELL, { fit: "cover", position: "top" }).toBuffer();
       const q = JSON.parse(r.quality) as { failures?: string[] };
       const label = Buffer.from(
         `<svg width="${CELL}" height="${LABEL}"><rect width="100%" height="100%" fill="#111"/>` +

@@ -22,8 +22,9 @@
  * a dish two countries claim) are skipped, so every photo has one answer.
  * Each photo is kept only if its licence allows reuse with credit, it passes
  * the automatic photo checks, and (outside flags, maps and money) no single
- * person fills the frame. It's saved as a compressed WebP in
- * public/countries/ under a neutral name, and photos.json records its
+ * person fills the frame. It's checked in memory and saved as a compressed
+ * WebP under a neutral name, straight to Cloudflare R2 when its keys are in
+ * .env.local (otherwise to public/countries/), and photos.json records its
  * kind, credit and what it shows. Flags, maps and banknotes are fitted onto
  * a square so nothing is cut off.
  *
@@ -37,17 +38,16 @@
  */
 
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import sharp from "sharp";
 import { COUNTRIES, type Country } from "../src/features/country/countries.ts";
 import { PHOTO_KINDS, type CountryPhoto, type PhotoKind } from "../src/features/country/library.ts";
 import { PHOTO_RULES, checkPhoto } from "../src/lib/guess/quality.ts";
 import { loadFaceDetector, measureFace } from "./lib/face-detector.ts";
 import { measure } from "./lib/photo-metrics.ts";
+import { photoTarget, putPhoto } from "./lib/photo-store.ts";
 
 const OUT_JSON = "src/features/country/photos.json";
-const OUT_DIR = "public/countries";
 /** Wikimedia only serves thumbnails at standard widths (250, 330, 500, 960 …). */
 const THUMB = 960;
 /** Longest side of the stored WebP. */
@@ -296,7 +296,15 @@ type FileInfo = { thumb: string; credit: CountryPhoto["credit"] } | null;
 /** Licence, author and a thumbnail URL for up to 50 files per request. Non-free files come back null. */
 async function fileInfo(files: string[]): Promise<Map<string, FileInfo>> {
   const out = new Map<string, FileInfo>();
-  for (const batch of chunks(files, 50)) {
+  // Up to 50 titles a request, but long non-Latin titles can make the URL too long (414), so cap its length too.
+  const batches: string[][] = [];
+  for (const f of files) {
+    const last = batches.at(-1);
+    const len = (b: string[]) => encodeURIComponent(b.map((x) => `File:${x}`).join("|")).length;
+    if (last && last.length < 50 && len([...last, f]) <= 6000) last.push(f);
+    else batches.push([f]);
+  }
+  for (const batch of batches) {
     const data = await getJSON(
       "https://commons.wikimedia.org/w/api.php?action=query&format=json&prop=imageinfo&iiprop=url|extmetadata&iiurlwidth=" +
         THUMB +
@@ -337,11 +345,11 @@ const FINISHERS: PhotoKind[] = ["flag", "map", "money"];
 const PAPER = { r: 243, g: 237, b: 226 };
 
 /**
- * Downloads one file and stores it as WebP. Flags, maps and money are fitted
- * whole onto a square of paper colour so the game's square crop can't cut
- * them; photos keep their shape, longest side STORED.
+ * Downloads one file and converts it to WebP (not stored yet). Flags, maps and
+ * money are fitted whole onto a square of paper colour so the game's square
+ * crop can't cut them; photos keep their shape, longest side STORED.
  */
-async function store(thumb: string, kind: PhotoKind): Promise<{ id: string; image: string; path: string; width: number; height: number }> {
+async function prepare(thumb: string, kind: PhotoKind): Promise<{ id: string; image: string; data: Buffer; width: number; height: number }> {
   const raw = Buffer.from(await (await get(thumb, "image/*")).arrayBuffer());
   const img = FINISHERS.includes(kind)
     ? sharp(raw, { density: 200 })
@@ -352,19 +360,16 @@ async function store(thumb: string, kind: PhotoKind): Promise<{ id: string; imag
     : sharp(raw).rotate().resize(STORED, STORED, { fit: "inside", withoutEnlargement: true });
   const { data, info } = await img.webp({ quality: 72 }).toBuffer({ resolveWithObject: true });
   const id = createHash("sha256").update(data).digest("hex").slice(0, 10);
-  const image = `countries/${id}.webp`;
-  const path = join("public", image);
-  writeFileSync(path, data);
-  return { id, image, path, width: info.width, height: info.height };
+  return { id, image: `countries/${id}.webp`, data, width: info.width, height: info.height };
 }
 
 /** The photo checks, plus: outside flags, maps and money, nobody's face may be the subject (no portraits of passers-by). */
-async function checks(path: string, kind: PhotoKind): Promise<CountryPhoto["checks"]> {
-  const metrics = await measure(path);
+async function checks(data: Buffer, kind: PhotoKind): Promise<CountryPhoto["checks"]> {
+  const metrics = await measure(data);
   const verdict = checkPhoto(metrics, FINISHERS.includes(kind) ? { ...PHOTO_RULES, minContrast: 10, minSharpness: 0 } : PHOTO_RULES);
   const failures = [...verdict.failures];
   if (!FINISHERS.includes(kind)) {
-    const face = await measureFace(path);
+    const face = await measureFace(data);
     const size = face.size ?? Math.sqrt(face.area);
     if (face.count > 0 && size >= 0.18) failures.push("a person is the subject");
   }
@@ -389,7 +394,7 @@ for (const i of infos.values()) if (i.currency) currencyUsers.set(i.currency, (c
 const CONTINENT_QID: Record<string, string> = { europe: "Q46", asia: "Q48", africa: "Q15", "north-america": "Q49", "south-america": "Q18", oceania: "Q55643" };
 
 if (!dryRun) {
-  mkdirSync(OUT_DIR, { recursive: true });
+  console.log(photoTarget === "r2" ? "New photos go straight to R2." : "New photos go to public/countries (no R2 keys).");
   console.log("Loading the face detector…");
   await loadFaceDetector();
 }
@@ -448,9 +453,11 @@ for (const [n, c] of list.entries()) {
         continue;
       }
       try {
-        const s = await store(d.thumb, kind);
+        const s = await prepare(d.thumb, kind);
         if (photos.some((p) => p.id === s.id)) continue;
-        const result = await checks(s.path, kind);
+        const result = await checks(s.data, kind);
+        // Failed photos stay listed (so they aren't fetched again), but only passing ones are stored.
+        if (result.passed) await putPhoto(s.image, s.data);
         photos.push({
           id: s.id,
           country: c.id,
@@ -470,8 +477,6 @@ for (const [n, c] of list.entries()) {
           tally.added++;
         } else {
           tally.failedChecks++;
-          // Failed photos stay listed (so they aren't fetched again) but their file isn't needed.
-          if (existsSync(s.path)) unlinkSync(s.path);
         }
         await sleep(400);
       } catch (e) {
