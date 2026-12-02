@@ -96,6 +96,7 @@ export function libraryFilter(setup: GuessSetup, c: Pick<Choice, "facets">): Fac
   const out: FacetFilter = { ...setup.base };
   for (const [facet, values] of Object.entries(c.facets)) if (values.length) out[facet] = values;
   if (setup.unfiltered && !Object.values(c.facets).some((v) => v.length)) Object.assign(out, setup.unfiltered);
+  for (const u of setup.whileUnpicked ?? []) if (!c.facets[u.facet]?.length) Object.assign(out, u.add);
   return out;
 }
 
