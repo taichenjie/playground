@@ -345,7 +345,7 @@ export function nextWake(room: Room): number | null {
 /* ---------- What players see ---------- */
 
 export type PublicPlayer = { id: string; name: string; score: number; connected: boolean };
-type Shown = Pick<RoomClue, "id" | "image" | "name" | "tag" | "credit" | "steps">;
+type Shown = Pick<RoomClue, "id" | "image" | "name" | "tag" | "credit" | "steps" | "tiles">;
 export type PastPhoto = Shown & { winners: Correct[] };
 
 export type RoomView = {
@@ -359,7 +359,7 @@ export type RoomView = {
   choices: number[];
   players: PublicPlayer[];
   /** The photo in play: its image only (a ladder's photo keys, in order), and when it starts and ends on every screen. */
-  photo: { index: number; image: string; steps?: string[]; focus?: Focus; at: number; ends: number } | null;
+  photo: { index: number; image: string; steps?: string[]; focus?: Focus; tiles?: true; at: number; ends: number } | null;
   /** Players who have answered the current photo correctly (during the short judging window). */
   solved: string[];
   /** The photo just played, with its name, while it's revealed. */
@@ -373,7 +373,7 @@ export type RoomView = {
   history: PastPhoto[];
 };
 
-const shown = (c: RoomClue): Shown => ({ id: c.id, image: c.image, name: c.name, tag: c.tag, credit: c.credit, ...(c.steps ? { steps: c.steps } : {}) });
+const shown = (c: RoomClue): Shown => ({ id: c.id, image: c.image, name: c.name, tag: c.tag, credit: c.credit, ...(c.steps ? { steps: c.steps } : {}), ...(c.tiles ? { tiles: true as const } : {}) });
 
 /** The room as every player sees it. Never includes the name of a photo still in play. */
 export function view(room: Room): RoomView {
@@ -392,7 +392,7 @@ export function view(room: Room): RoomView {
     players: room.players.map(({ id, name, score, connected }) => ({ id, name, score, connected })),
     photo:
       inPlay && clue
-        ? { index: room.index, image: clue.image, steps: clue.steps?.map((s) => s.image), ...(clue.focus ? { focus: clue.focus } : {}), at: room.at, ends: room.at + clueMsOf(room) }
+        ? { index: room.index, image: clue.image, steps: clue.steps?.map((s) => s.image), ...(clue.focus ? { focus: clue.focus } : {}), ...(clue.tiles ? { tiles: true as const } : {}), at: room.at, ends: room.at + clueMsOf(room) }
         : null,
     solved: room.phase === "judging" ? room.correct.map((c) => c.id) : [],
     last: room.phase === "reveal" || room.phase === "over" ? (history[history.length - 1] ?? null) : null,

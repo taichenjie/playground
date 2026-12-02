@@ -27,7 +27,8 @@ export type Credit = { artist: string; license: string; licenseUrl: string; sour
  * name often contains the name). A photo-ladder clue (Guess the Country) also
  * lists its photos in order, hardest first; `image` is the first of them.
  */
-export type Hidden = { id: string; image: string; steps?: string[]; focus?: Focus };
+/** `tiles`: a logo, shown flat under tiles that lift step by step (Guess the Brand) instead of zooming. */
+export type Hidden = { id: string; image: string; steps?: string[]; focus?: Focus; tiles?: true };
 /**
  * Where a zoom reveal starts, as fractions of the photo's width and height
  * from the top left: [0.5, 0.5] is the centre. Shows nothing about the answer.
@@ -406,6 +407,26 @@ export function zoomAt(z: ZoomSetup, seconds: number): number {
   }
   const t = Math.min(1, Math.max(0, seconds) / Math.max(0.1, z.seconds));
   return from ** (1 - t);
+}
+
+/** Tiles over a logo clue: a TILE_GRID × TILE_GRID grid. */
+export const TILE_GRID = 4;
+
+/**
+ * Which tiles over a logo are lifted at a step (1 = first): an even share
+ * more each step, all of them on the last, in an order fixed by the clue's
+ * id so every player (and a live room) sees the same pattern.
+ */
+export function tilesOpen(id: string, step: number, steps: number): Set<number> {
+  const n = TILE_GRID * TILE_GRID;
+  const rand = mulberry32(hash(`tiles:${id}`));
+  const order = Array.from({ length: n }, (_, i) => i);
+  for (let i = n - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [order[i], order[j]] = [order[j], order[i]];
+  }
+  const s = Math.min(steps, Math.max(1, Math.round(step)));
+  return new Set(order.slice(0, Math.round((n * s) / Math.max(1, steps))));
 }
 
 /** CSS transform-origin for a photo's focus point (the centre if it has none). */
