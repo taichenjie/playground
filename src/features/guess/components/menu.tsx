@@ -105,7 +105,9 @@ export function Menu({
           Daily #{puzzle} · {ROUND} {plural(setup)} ·{" "}
           {setup.clue.ladder
             ? `${setup.clue.ladder.steps.length} photos each, a new one every ${setup.clue.ladder.stepSeconds}s`
-            : `${clockFor(setup)}s each`}{" "}
+            : setup.clue.zoom?.steps
+              ? `${setup.clue.zoom.steps} zoom steps each, closer is worth more`
+              : `${clockFor(setup)}s each`}{" "}
           · same set for everyone
         </p>
         <h2 className="wide mt-2 text-3xl font-black uppercase sm:text-4xl">The Daily Ten</h2>

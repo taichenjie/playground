@@ -21,6 +21,8 @@
     "faces:upload": "node scripts/upload-faces.ts",
     "photos:check": "node scripts/check-photos.ts",
     "countries": "node scripts/build-countries.ts",
+    "objects": "node scripts/build-objects.ts",
+    "animals": "node scripts/build-animals.ts",
     "foods:import": "node scripts/import-foods.ts",
     "foods": "node scripts/build-foods.ts"
   },

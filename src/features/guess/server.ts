@@ -12,10 +12,17 @@ import { syncCountries, type CountryPhoto } from "@/features/country/library";
 import foodImport from "@/features/food/foods.json";
 import allFoodPhotos from "@/features/food/photos.json";
 import { syncFoods, type FoodPhoto, type ImportedFood } from "@/features/food/library";
+import allAnimals from "@/features/animal/animals.json";
+import allAnimalPhotos from "@/features/animal/photos.json";
+import { syncAnimals } from "@/features/animal/library";
+import type { Animal, AnimalPhoto } from "@/features/animal/logic";
+import allObjectPhotos from "@/features/object/photos.json";
+import { syncObjects, type ObjectPhoto } from "@/features/object/library";
 import allFaces from "@/features/whos-that/faces.json";
 import { clueIdFor, facetsOf, syncFaces, type StoredFace } from "@/features/whos-that/library";
 import {
   buildLadder,
+  clockFor,
   dailyRound,
   hash,
   ladderId,
@@ -27,6 +34,7 @@ import {
   poolFor,
   type Challenge,
   type Choice,
+  type Focus,
   type Hidden,
   type Item,
   type LadderSetup,
@@ -83,18 +91,42 @@ export function foodPhotos(): FoodPhoto[] {
   return foodCache.photos;
 }
 
-/** The Guess database, synced with faces.json, the country photos and the foods. Also used by the dev-only review endpoint. */
+const OBJECT_FILE = join(process.cwd(), "src", "features", "object", "photos.json");
+let objectCache: { mtime: number; photos: ObjectPhoto[] } | null = null;
+
+/** Guess the Object's photo list: bundled in production, read from disk while developing. */
+export function objectPhotos(): ObjectPhoto[] {
+  if (!dev) return allObjectPhotos as unknown as ObjectPhoto[];
+  const mtime = statSync(OBJECT_FILE).mtimeMs;
+  if (objectCache?.mtime !== mtime) objectCache = { mtime, photos: JSON.parse(readFileSync(OBJECT_FILE, "utf8")) };
+  return objectCache.photos;
+}
+
+const ANIMAL_FILE = join(process.cwd(), "src", "features", "animal", "photos.json");
+let animalCache: { mtime: number; photos: AnimalPhoto[] } | null = null;
+
+/** Guess the Animal's photo list: bundled in production, read from disk while developing. */
+export function animalPhotos(): AnimalPhoto[] {
+  if (!dev) return allAnimalPhotos as unknown as AnimalPhoto[];
+  const mtime = statSync(ANIMAL_FILE).mtimeMs;
+  if (animalCache?.mtime !== mtime) animalCache = { mtime, photos: JSON.parse(readFileSync(ANIMAL_FILE, "utf8")) };
+  return animalCache.photos;
+}
+
+/** The Guess database, synced with faces.json and the country, object and animal photos and the foods. Also used by the dev-only review endpoint. */
 export function libraryDb(): Db {
   g.__guessDb ??= openDb(DB_PATH);
   // Picks up new photos and review decisions whenever the lists change.
   syncFaces(g.__guessDb, storedFaces());
   syncCountries(g.__guessDb, countryPhotos());
+  syncObjects(g.__guessDb, objectPhotos());
+  syncAnimals(g.__guessDb, allAnimals as Animal[], animalPhotos());
   syncFoods(g.__guessDb, foodImport as unknown as ImportedFood[], foodPhotos());
   return g.__guessDb;
 }
 const db = () => libraryDb();
 
-type PlayItem = Item & { image: string };
+type PlayItem = Item & { image: string; focus?: Focus };
 /** A ladder section's answer: its playable photos, to build ladders from. */
 type LadderItem = Item & { photos: { id: string; answerId: string; kind: string; image: string; rating: number }[] };
 
@@ -105,9 +137,19 @@ type LadderItem = Item & { photos: { id: string; answerId: string; kind: string;
  */
 function playable(setup: GuessSetup, niche: string): PlayItem[] {
   const rows = queryClues(db(), setup.library, setup.base);
+  // Unchecked faces only stand in for the people library.
   if (rows.length >= 40 || !dev || setup.library !== "people") {
     const local = nicheRatings(db(), niche);
-    return rows.map((r) => ({ id: r.clueId, answerId: r.answerId, facets: r.facets, image: r.media, rating: contextualRating(r.rating, local.get(r.clueId)) }));
+    const kindFacet = setup.clue.kindFacet;
+    return rows.map((r) => ({
+      id: r.clueId,
+      answerId: r.answerId,
+      // A facet read from the photo itself (Guess the Animal's adult or baby photos).
+      facets: kindFacet ? { ...r.facets, [kindFacet]: [r.kind] } : r.facets,
+      image: r.media,
+      rating: contextualRating(r.rating, local.get(r.clueId)),
+      ...(r.focus ? { focus: r.focus } : {}),
+    }));
   }
   return storedFaces()
     .filter((f) => f.status !== "rejected")
@@ -115,7 +157,7 @@ function playable(setup: GuessSetup, niche: string): PlayItem[] {
     .filter((x) => Object.entries(setup.base).every(([k, v]) => v.some((value) => x.facets[k]?.includes(value))));
 }
 
-const hide = (x: PlayItem): Hidden => ({ id: x.id, image: x.image });
+const hide = (x: PlayItem): Hidden => ({ id: x.id, image: x.image, ...(x.focus ? { focus: x.focus } : {}) });
 
 /**
  * A ladder section's answers, one item each, with their playable photos. An
@@ -216,14 +258,14 @@ function clue(setup: GuessSetup, clueId: string): ClueRow | null {
   const row = getClue(db(), clueId);
   if (row) return Object.entries(setup.base).every(([k, v]) => v.some((value) => row.facets[k]?.includes(value))) ? row : null;
   // Developing without checked photos: unchecked faces stand in (see playable).
-  if (!dev) return null;
+  if (!dev || setup.library !== "people") return null;
   const f = storedFaces().find((x) => clueIdFor(x.image) === clueId);
   return f ? { clueId, answerId: f.id, name: f.name, aliases: f.aliases, fame: f.fame, rating: 1500, plays: 0, kind: "photo", media: f.image, credit: f.credit, facets: facetsOf(f) } : null;
 }
 
 /** A clue's answer and credits. A ladder's id brings all its photos, each with its own credit. */
 function revealed(setup: GuessSetup, r: ClueRow, id = r.clueId): Revealed {
-  const out: Revealed = { id, image: r.media, name: r.name, tag: setup.tag(r.facets), credit: r.credit as Revealed["credit"] };
+  const out: Revealed = { id, image: r.media, name: r.name, tag: setup.tag(r.facets), credit: r.credit as Revealed["credit"], ...(r.focus ? { focus: r.focus } : {}) };
   if (!setup.clue.ladder) return out;
   const steps = ladderPhotoIds(id).flatMap((x) => {
     const p = getClue(db(), x);
@@ -243,7 +285,8 @@ type PlayInfo = { seconds: number; hint: boolean; niche: string; step?: number }
  */
 function record(setup: GuessSetup, clueId: string, correct: boolean, play: PlayInfo) {
   const ladder = setup.clue.ladder;
-  if (!ladder) return recordPlay(db(), clueId, { correct, seconds: play.seconds, hint: play.hint }, SECONDS, play.niche);
+  // A zoom reveal's clock can differ from the usual 15s (a stepped zoom runs its steps' length).
+  if (!ladder) return recordPlay(db(), clueId, { correct, seconds: play.seconds, hint: play.hint }, setup.clue.reveal === "zoom" ? clockFor(setup) : SECONDS, play.niche);
   const ids = ladderPhotoIds(clueId);
   const step = Math.min(ids.length, Math.max(1, Math.round(Number(play.step) || 1)));
   ids.slice(0, step).forEach((id, i) => {

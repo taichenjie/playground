@@ -15,8 +15,13 @@ import {
   parseChallenge,
   parseChoice,
   pickRound,
+  clockFor,
+  focusOrigin,
+  pacingFor,
   poolFor,
   revealFrame,
+  stepAt,
+  zoomAt,
   type Choice,
 } from "./logic.ts";
 import { SETUPS } from "./setups.ts";
@@ -182,6 +187,43 @@ describe("revealing a photo", () => {
     assert.equal(revealFrame("flash", 0.7, 15).visible, true);
     assert.equal(revealFrame("flash", 1.2, 15).visible, false);
     assert.equal(revealFrame("flash", 14, 15).visible, true);
+  });
+
+  it("zooms out smoothly from a detail to the whole photo", () => {
+    const z = { from: 5, seconds: 6 };
+    assert.equal(zoomAt(z, 0), 5);
+    assert.ok(Math.abs(zoomAt(z, 3) - Math.sqrt(5)) < 1e-9);
+    assert.equal(zoomAt(z, 6), 1);
+    assert.equal(zoomAt(z, 14), 1);
+    assert.deepEqual(revealFrame("zoom", 0, 15, z), { blur: 0, zoom: 5, visible: true });
+    assert.equal(revealFrame("zoom", 0, 15).zoom, 1);
+  });
+
+  it("zooms out in steps, the last being the whole photo", () => {
+    const z = { from: 8, seconds: 24, steps: 4 };
+    assert.equal(zoomAt(z, 0), 8);
+    assert.equal(zoomAt(z, 5.9), 8);
+    assert.ok(Math.abs(zoomAt(z, 6) - 4) < 1e-9);
+    assert.ok(Math.abs(zoomAt(z, 12) - 2) < 1e-9);
+    assert.equal(zoomAt(z, 18), 1);
+    assert.equal(zoomAt(z, 30), 1);
+  });
+
+  it("starts the zoom at the photo's focus point", () => {
+    assert.equal(focusOrigin([0.25, 0.6]), "25.0% 60.0%");
+    assert.equal(focusOrigin(), "50% 50%");
+  });
+
+  it("scores a stepped zoom by step and a smooth one by speed", () => {
+    const clue = { ...celebrity.clue, reveal: "zoom" as const };
+    const stepped = { ...celebrity, clue: { ...clue, zoom: { from: 8, seconds: 24, steps: 4 } } };
+    const smooth = { ...celebrity, clue: { ...clue, zoom: { from: 5, seconds: 6 } } };
+    assert.deepEqual(pacingFor(stepped), { steps: 4, stepSeconds: 6 });
+    assert.equal(clockFor(stepped), 24);
+    assert.equal(stepAt(pacingFor(stepped)!, 13), 3);
+    assert.equal(pacingFor(smooth), null);
+    assert.equal(clockFor(smooth), 15);
+    assert.equal(pacingFor(celebrity), null);
   });
 });
 
