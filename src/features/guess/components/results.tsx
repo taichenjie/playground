@@ -4,7 +4,7 @@ import { CountUp } from "@/components/motion/count-up";
 import { GameHeader } from "@/components/games/game-header";
 import { Toast, shareResult, useToast } from "@/components/games/toast";
 import { MISSED, ROUND, maxScore, pointsFor, rankFor, summarize, tiersFor, tile } from "@/lib/guess/scoring";
-import { MAX_GUESSES, challengeQuery, clockFor, describe, parseChoice } from "../logic";
+import { MAX_GUESSES, challengeQuery, clockFor, describe, pacingFor, parseChoice } from "../logic";
 import { clueUrl } from "../media";
 import type { GuessSetup } from "../setups";
 import { TierBadge } from "./badges";
@@ -50,15 +50,18 @@ export function Results({
   };
 
   const ladder = !!setup.clue.ladder;
+  /** Scored by step: a ladder's photo, or a stepped zoom's level. */
+  const stepped = !!pacingFor(setup);
+  const stepWord = ladder ? "photo" : "zoom";
   const clock = clockFor(setup);
   const right = result.answers.filter((a) => a.correct);
   const avgStep = right.length ? right.reduce((s, a) => s + (a.step ?? 1), 0) / right.length : null;
   const stats: [string, string][] = [
     ["Named", `${sum.right}/${result.answers.length}`],
-    ...((ladder
+    ...((stepped
       ? [
-          ["Average photo", avgStep === null ? "—" : avgStep.toFixed(1)],
-          ["On photo 1", `${right.filter((a) => a.step === 1).length}`],
+          [`Average ${stepWord}`, avgStep === null ? "—" : avgStep.toFixed(1)],
+          [`On ${stepWord} 1`, `${right.filter((a) => a.step === 1).length}`],
         ]
       : [
           ["Average", sum.average === null ? "—" : `${sum.average.toFixed(1)}s`],
@@ -99,7 +102,7 @@ export function Results({
         </dl>
 
         <div className="mt-3 flex flex-wrap gap-1.5 rounded-2xl border-2 border-ink bg-paper p-2">
-          {[...tiersFor(ladder), MISSED].map((t) => {
+          {[...tiersFor(stepped), MISSED].map((t) => {
             const n = sum.counts.get(t.id) ?? 0;
             if (!n) return null;
             return (

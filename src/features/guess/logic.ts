@@ -27,7 +27,12 @@ export type Credit = { artist: string; license: string; licenseUrl: string; sour
  * name often contains the name). A photo-ladder clue (Guess the Country) also
  * lists its photos in order, hardest first; `image` is the first of them.
  */
-export type Hidden = { id: string; image: string; steps?: string[] };
+export type Hidden = { id: string; image: string; steps?: string[]; focus?: Focus };
+/**
+ * Where a zoom reveal starts, as fractions of the photo's width and height
+ * from the top left: [0.5, 0.5] is the centre. Shows nothing about the answer.
+ */
+export type Focus = [x: number, y: number];
 /** One photo of a ladder once the clue is over: its kind ("street", "food", "flag"…) and credit. */
 export type StepPhoto = { id: string; image: string; kind: string; credit: Credit };
 /** What the browser gets once a clue is over. `tag` is a short description such as "Singer · Korean". */
@@ -305,10 +310,27 @@ export const ladderId = (photos: { id: string }[]) => photos.map((p) => p.id).jo
 export const ladderPhotoIds = (id: string) => id.split("_").filter(Boolean);
 
 /** Seconds on the clock for a clue in this section. */
-export const clockFor = (setup: GuessSetup) => (setup.clue.ladder ? setup.clue.ladder.steps.length * setup.clue.ladder.stepSeconds : SECONDS);
+export const clockFor = (setup: GuessSetup) => {
+  const p = pacingFor(setup);
+  return p ? p.steps * p.stepSeconds : SECONDS;
+};
 
-/** The ladder photo (1, 2…) on screen `seconds` into a clue. */
-export const stepAt = (ladder: LadderSetup, seconds: number) => Math.min(ladder.steps.length, Math.max(1, Math.floor(Math.max(0, seconds) / ladder.stepSeconds) + 1));
+/**
+ * A section whose clue moves on in steps (a photo ladder, or a zoom that
+ * pulls back in jumps): how many steps and how long each lasts. Points then
+ * go by the step answered on (STEP_TIERS) rather than by seconds. null for
+ * a section scored on speed.
+ */
+export function pacingFor(setup: GuessSetup): { steps: number; stepSeconds: number } | null {
+  const { ladder, zoom } = setup.clue;
+  if (ladder) return { steps: ladder.steps.length, stepSeconds: ladder.stepSeconds };
+  if (setup.clue.reveal === "zoom" && zoom?.steps) return { steps: zoom.steps, stepSeconds: zoom.seconds / zoom.steps };
+  return null;
+}
+
+/** The step (1, 2…) on screen `seconds` into a clue: a ladder's photo, or a stepped zoom's level. */
+export const stepAt = (pace: { steps: number | unknown[]; stepSeconds: number }, seconds: number) =>
+  Math.min(typeof pace.steps === "number" ? pace.steps : pace.steps.length, Math.max(1, Math.floor(Math.max(0, seconds) / pace.stepSeconds) + 1));
 
 /**
  * Picks one photo per step for one answer. Each step takes a random photo of
@@ -357,9 +379,36 @@ export function buildLadder<T extends LadderPhoto>(photos: T[], ladder: LadderSe
  *   instant    sharp from the start: pure recognition and typing speed
  *   flash      shown in flashes that get longer (0.3s, 0.6s, 1.2s, 2.4s), then stays
  *   ladder     several photos of the answer, one joining every few seconds (see LadderSetup)
+ *   zoom       sharp, but starting close in on a detail and pulling back to the whole photo (see ZoomSetup)
  * Every player sees the same frame at the same second, so a synced room can use any of them.
  */
-export type RevealKind = "blur-zoom" | "blur" | "instant" | "flash" | "ladder";
+export type RevealKind = "blur-zoom" | "blur" | "instant" | "flash" | "ladder" | "zoom";
+
+/**
+ * A zoom reveal (Guess the Animal, Guess the Object): the photo starts
+ * `from` times enlarged around the photo's focus point and pulls back to the
+ * whole photo over `seconds`. With `steps` it pulls back in that many jumps,
+ * the last being the whole photo, and points go by the step answered on;
+ * without, it pulls back smoothly and points go by speed.
+ */
+export type ZoomSetup = { from: number; seconds: number; steps?: number };
+
+/**
+ * The zoom factor `seconds` into a clue. Each step (or moment) divides the
+ * zoom by the same ratio, so the view widens at an even pace to the eye.
+ */
+export function zoomAt(z: ZoomSetup, seconds: number): number {
+  const from = Math.max(1, z.from);
+  if (z.steps && z.steps > 1) {
+    const step = stepAt({ steps: z.steps, stepSeconds: z.seconds / z.steps }, seconds);
+    return from ** (1 - (step - 1) / (z.steps - 1));
+  }
+  const t = Math.min(1, Math.max(0, seconds) / Math.max(0.1, z.seconds));
+  return from ** (1 - t);
+}
+
+/** CSS transform-origin for a photo's focus point (the centre if it has none). */
+export const focusOrigin = (focus?: Focus) => (focus ? `${(focus[0] * 100).toFixed(1)}% ${(focus[1] * 100).toFixed(1)}%` : "50% 50%");
 
 const FLASHES: [hiddenFor: number, shownFor: number][] = [
   [0.6, 0.3],
@@ -369,8 +418,9 @@ const FLASHES: [hiddenFor: number, shownFor: number][] = [
   [1, Infinity],
 ];
 
-/** The photo's look `seconds` into a clue: blur in px, zoom factor, and whether it shows at all. */
-export function revealFrame(kind: RevealKind, seconds: number, clock: number): { blur: number; zoom: number; visible: boolean } {
+/** The photo's look `seconds` into a clue: blur in px, zoom factor, and whether it shows at all. `zoom`: the section's zoom setup, for kind "zoom". */
+export function revealFrame(kind: RevealKind, seconds: number, clock: number, zoom?: ZoomSetup): { blur: number; zoom: number; visible: boolean } {
+  if (kind === "zoom") return { blur: 0, zoom: zoom ? zoomAt(zoom, seconds) : 1, visible: true };
   // A ladder shows each photo sharp; the photos themselves are the clues.
   if (kind === "instant" || kind === "ladder") return { blur: 0, zoom: 1, visible: true };
   if (kind === "flash") {
