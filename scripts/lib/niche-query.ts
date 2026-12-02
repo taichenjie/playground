@@ -11,6 +11,10 @@ export function adultCutoff(now = new Date()) {
   return d.toISOString().slice(0, 10);
 }
 
+/** Occupation names that mean someone competes in a sport. */
+const SPORTING_JOB =
+  "player|athlete|golfer|boxer|fighter|martial artist|swimmer|gymnast|cyclist|skater|driver|racer|runner|sprinter|hurdler|jumper|thrower|vaulter|decathlete|heptathlete|cricketer|wrestler|competitor|sportsperson|sportsman|sportswoman";
+
 const values = (refs: Ref[]) => refs.map((r) => `wd:${r.qid}`).join(" ");
 
 /** The SPARQL for one niche. */
@@ -21,7 +25,8 @@ export function nicheQuery(n: Niche, cutoff = adultCutoff()): string {
   const match = {
     league: `?p p:P54 ?st . ?st ps:P54 ?team . ?team wdt:P118 wd:${n.of.qid} . ${since} ${athlete}`,
     team: `?p p:P54 ?st . ?st ps:P54 wd:${n.of.qid} . ${since} ${athlete}`,
-    sport: `?p wdt:P641 wd:${n.of.qid} .`,
+    // Kings, presidents and novelists list sports too: only people with a sporting job ("golfer", "tennis player").
+    sport: `?p wdt:P641 wd:${n.of.qid} ; wdt:P106 ?job . ?job rdfs:label ?jobName . FILTER(LANG(?jobName) = "en" && REGEX(?jobName, "${SPORTING_JOB}", "i"))`,
     job: `?p wdt:P106 wd:${n.of.qid} .`,
     "genre-groups": `?group wdt:P136 wd:${n.of.qid} . ?p wdt:P463 ?group .`,
   }[n.by];
@@ -36,6 +41,7 @@ export function nicheQuery(n: Niche, cutoff = adultCutoff()): string {
       FILTER(?links >= ${n.minFame})
       FILTER(?born <= "${cutoff}T00:00:00Z"^^xsd:dateTime)
       FILTER NOT EXISTS { ?p wdt:P106 ?bad . VALUES ?bad { ${values(notJobs)} } }
+      ${n.noSport ? "FILTER NOT EXISTS { ?p wdt:P641 [] }" : ""}
     }
   }
   OPTIONAL { ?p rdfs:label ?label . FILTER(LANG(?label) = "en") }

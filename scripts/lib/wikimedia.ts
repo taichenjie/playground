@@ -17,7 +17,8 @@ export async function get(url: string, init: RequestInit = {}, accept = "applica
     try {
       res = await fetch(url, { ...init, headers: { "User-Agent": UA, Accept: accept, ...(init.headers ?? {}) } });
     } catch (e) {
-      console.log(`  network error (${(e as Error).message}), retrying…`);
+      const cause = (e as { cause?: { code?: string; message?: string } }).cause;
+      console.log(`  network error (${cause?.code ?? cause?.message ?? (e as Error).message}) for ${url.slice(0, 80)}, retrying…`);
       await sleep(10_000 * (attempt + 1));
       continue;
     }
@@ -69,11 +70,12 @@ export async function sparql(query: string): Promise<Record<string, string>[]> {
 }
 
 /** Full entities (labels, aliases, claims, sitelinks) for up to any number of ids, 50 per request. */
-export async function entities(ids: string[], props = "labels|aliases|claims|sitelinks", languages = "en|ko"): Promise<Map<string, any>> {
+export async function entities(ids: string[], props = "labels|aliases|claims|sitelinks", languages = "en|ko", sitefilter = ""): Promise<Map<string, any>> {
   const out = new Map<string, any>();
   for (const batch of chunks([...new Set(ids)], 50)) {
     const data = await getJSON(
-      `https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&props=${props}&languages=${languages}&ids=${batch.join("|")}`,
+      `https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&props=${props}&languages=${languages}&ids=${batch.join("|")}` +
+        (sitefilter ? `&sitefilter=${sitefilter}` : ""),
     );
     for (const e of Object.values<any>(data.entities ?? {})) if (e.id && !e.missing) out.set(e.id, e);
     await sleep(1000);

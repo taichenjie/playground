@@ -21,6 +21,7 @@
  *   npm run faces -- --max 50      at most 50 new photos this run (a sample)
  *   npm run faces -- --repair      download again any photo missing from public/faces
  *   npm run faces -- --import x.json   use another import list (a hand-made sample)
+ *   npm run faces -- --no-roster   skip the hand-picked roster this run (its faces stay as they are)
  */
 
 import { createHash } from "node:crypto";
@@ -62,6 +63,9 @@ const MAX_NEW = Number(arg("--max") ?? Infinity);
 const REPAIR = process.argv.includes("--repair");
 /** Another import list instead of scripts/people-import.json (for trying a small sample). */
 const IMPORT = arg("--import") ?? IMPORT_FILE;
+/** Skip the hand-picked roster (its faces are kept as they are): a quicker run when only trying the import. */
+const NO_ROSTER = process.argv.includes("--no-roster");
+const roster = NO_ROSTER ? [] : ROSTER;
 
 export type Region = "korea" | "anglo" | "europe" | "latam" | "asia" | "africa" | "other";
 
@@ -207,11 +211,12 @@ type Described = { label: string; iso: string; continents: string[]; leagues: st
 /** English label, ISO code, continents, league and type for countries, sports, teams and the rest. */
 async function describeAll(ids: string[]): Promise<Map<string, Described>> {
   const out = new Map<string, Described>();
-  const all = await entities(ids, "labels|claims", "en");
+  const all = await entities(ids, "labels|claims|sitelinks", "en", "enwiki");
   for (const [id, e] of all) {
     const iso = (e.claims?.P297 ?? []).find((c: any) => c.rank !== "deprecated")?.mainsnak?.datavalue?.value ?? "";
     out.set(id, {
-      label: e.labels?.en?.value ?? id,
+      // A few items (Serie A, the NHL) lack an English label; their English Wikipedia title stands in.
+      label: e.labels?.en?.value ?? e.sitelinks?.enwiki?.title ?? "",
       iso: String(iso).toLowerCase(),
       continents: itemIds(e.claims?.P30),
       leagues: itemIds(e.claims?.P118),
@@ -331,11 +336,17 @@ function tagsFor(p: Person, category: Category, sport: string | null, d: Map<str
   if (category === "athletes") {
     const teams = [...new Set(p.spells.map((s) => s.team))].filter((t) => label(t) && isSeniorTeam(label(t)));
     if (teams.length) tags.team = teams.map(label);
-    const leagues = [...new Set(teams.flatMap((t) => d.get(t)?.leagues ?? []))].map(label).filter(Boolean);
+    // Clubs' leagues, leaving out one-season items ("2019 J1 League").
+    const leagues = [...new Set(teams.flatMap((t) => d.get(t)?.leagues ?? []))].map(label).filter((l) => l && !/^\d{4}/.test(l));
     if (leagues.length) tags.league = leagues;
     const positions = [...new Set(p.positions.map((q) => positionLabel(label(q), sport)).filter((x): x is string => !!x))].slice(0, 2);
     if (positions.length) tags.position = positions;
-    const decades = decadesPlayed(p.spells, p.born, new Date().getUTCFullYear());
+    // Only club spells count: national and Davis Cup teams say little about when someone played.
+    const decades = decadesPlayed(
+      p.spells.filter((s) => d.get(s.team)?.leagues.length),
+      p.born,
+      new Date().getUTCFullYear(),
+    );
     if (decades.length) tags.decade = decades;
   } else {
     const groups = p.groups.filter((g) => (d.get(g)?.types ?? []).some((t) => MUSICAL_GROUP.test(label(t)))).map(label).filter(Boolean);
@@ -377,9 +388,9 @@ async function main() {
   const imported: Imported[] = existsSync(IMPORT) ? JSON.parse(readFileSync(IMPORT, "utf8")) : [];
   const failures: string[] = [];
 
-  console.log(`Looking up ${ROSTER.length} hand-picked people and ${imported.length} imported people on Wikidata…`);
+  console.log(`Looking up ${roster.length} hand-picked people and ${imported.length} imported people on Wikidata…`);
   const fromRoster = await resolveTitles(
-    ROSTER.map((r) => r.title),
+    roster.map((r) => r.title),
     failures,
   );
   const fromImport = await resolveIds(imported, failures);
@@ -387,7 +398,7 @@ async function main() {
   // The hand-picked roster first: it wins when someone is in both.
   const entries: Entry[] = [];
   const seen = new Set<string>();
-  for (const r of ROSTER) {
+  for (const r of roster) {
     const person = fromRoster.get(r.title);
     if (!person || seen.has(person.qid)) continue;
     seen.add(person.qid);
@@ -423,7 +434,8 @@ async function main() {
   console.log(`Reading licences for ${needInfo.length} new photos on Commons…`);
   const infos = await imageInfoAll(needInfo, WIDTH);
 
-  const out: Face[] = [];
+  // With --no-roster, faces not looked up this run stay exactly as they were.
+  const out: Face[] = NO_ROSTER ? existing.filter((f) => !usable.some((e) => e.person.qid === f.qid)) : [];
   const save = () => {
     const sorted = [...out].sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name) || a.qid.localeCompare(b.qid));
     writeFileSync(OUT_JSON, `${JSON.stringify(sorted, null, 1)}\n`);
@@ -477,8 +489,10 @@ async function main() {
         await sleep(700);
       }
       const korean = e.korean ?? person.countries.map((q) => d.get(q)?.iso).find(Boolean) === "kr";
-      const sport =
-        e.category === "athletes" ? (person.sports.map((q) => SPORT[d.get(q)?.label ?? ""]).find(Boolean) ?? e.sport ?? null) : null;
+      // The niche's sport when Wikidata lists it too (a footballer who also lists cricket stays a footballer),
+      // else the first sport Wikidata lists, else the niche's.
+      const sports = person.sports.map((q) => SPORT[d.get(q)?.label ?? ""]).filter(Boolean);
+      const sport = e.category === "athletes" ? ((e.sport && sports.includes(e.sport) ? e.sport : sports[0]) ?? e.sport ?? null) : null;
       const face: Face = {
         id,
         qid: person.qid,

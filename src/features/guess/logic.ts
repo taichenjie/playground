@@ -170,7 +170,7 @@ export function optionsFor(setup: GuessSetup, facet: string, counts: Record<stri
   const f = setup.facets.find((x) => x.id === facet);
   if (f?.options) return f.options;
   return Object.entries(counts)
-    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .sort((a, b) => (f?.byName ? 0 : b[1] - a[1]) || a[0].localeCompare(b[0]))
     .map(([id]) => ({ id, label: id }));
 }
 

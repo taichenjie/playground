@@ -28,6 +28,8 @@ export type FacetSetup = {
    * many of the biggest, plus a search box for the rest.
    */
   top?: number;
+  /** Library values in name order ("1990s", "2000s"…) instead of most common first. */
+  byName?: boolean;
 };
 
 export type GuessSetup = {
@@ -179,7 +181,7 @@ export const SETUPS: Record<GuessSlug, GuessSetup> = {
       { id: "position", label: "Position", anyLabel: "Any position", top: 12 },
       region,
       gender,
-      { id: "decade", label: "Played in", anyLabel: "Any decade" },
+      { id: "decade", label: "Played in", anyLabel: "Any decade", byName: true },
     ],
     caps: [
       { facet: "sport", max: 4 },

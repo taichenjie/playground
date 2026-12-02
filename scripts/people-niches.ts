@@ -52,6 +52,8 @@ export type Niche = {
   limit: number;
   /** Leave out anyone who also has one of these occupations (YouTubers famous for something else). */
   notJobs?: Ref[];
+  /** Leave out anyone with a sport on Wikidata (Olympic divers and judoka with a YouTube channel). */
+  noSport?: boolean;
   /** Sport to file athletes under when Wikidata's own sport is missing or unmapped. */
   sport?: string;
 };
@@ -102,6 +104,10 @@ const JOB = {
   musician: ref("Q639669", "musician"),
   politician: ref("Q82955", "politician"),
   businessperson: ref("Q43845", "businessperson"),
+  writer: ref("Q36180", "writer"),
+  novelist: ref("Q6625963", "novelist"),
+  psychologist: ref("Q212980", "psychologist"),
+  monarch: ref("Q116", "monarch"),
 };
 
 /** Occupations that keep someone out of every Guess section. */
@@ -123,7 +129,19 @@ const league = (id: string, of: Ref, minFame: number, limit: number, sport: stri
   limit,
   sport,
 });
-const sport = (id: string, of: Ref, minFame: number, limit: number, label: string): Niche => ({ id, category: "athletes", by: "sport", of, minFame, limit, sport: label });
+/** Kings, writers and actors who once played a sport: famous, but not for the sport. */
+const NOT_ATHLETES = (): Ref[] => [JOB.politician, JOB.monarch, JOB.writer, JOB.novelist, JOB.actor, JOB.filmActor, JOB.singer, JOB.musician, JOB.businessperson];
+const sport = (id: string, of: Ref, minFame: number, limit: number, label: string): Niche => ({
+  id,
+  category: "athletes",
+  by: "sport",
+  of,
+  minFame,
+  limit,
+  sport: label,
+  notJobs: NOT_ATHLETES(),
+});
+/** Singers and actors who became presidents or royals (Eva Perón) belong elsewhere. */
 const job = (id: string, category: Category, of: Ref, countries: Ref[] | undefined, minFame: number, limit: number): Niche => ({
   id,
   category,
@@ -132,6 +150,7 @@ const job = (id: string, category: Category, of: Ref, countries: Ref[] | undefin
   countries,
   minFame,
   limit,
+  notJobs: [JOB.politician, JOB.monarch],
 });
 
 const LATAM = [C.mx, C.br, C.ar, C.co, C.pr];
@@ -157,11 +176,10 @@ export const NICHES: Niche[] = [
   league("wnba", ref("Q2593221", "Women's National Basketball Association"), 8, 80, "Basketball"),
   league("nfl", ref("Q1215884", "National Football League"), 10, 250, "American football"),
   league("mlb", ref("Q1163715", "Major League Baseball"), 12, 250, "Baseball"),
-  league("npb", ref("Q1146127", "Nippon Professional Baseball"), 10, 80, "Baseball"),
   league("nhl", ref("Q1215892", "National Hockey League"), 15, 200, "Ice hockey"),
   sport("tennis", ref("Q847", "tennis"), 25, 250, "Tennis"),
   sport("formula-one", ref("Q1968", "Formula One"), 20, 120, "Motor racing"),
-  sport("golf", ref("Q5377", "golf"), 20, 100, "Golf"),
+  // No golf niche: most golfers lack a sport on Wikidata, so it pulled footballers and tennis players who golf.
   sport("boxing", ref("Q32112", "boxing"), 25, 100, "Combat sports"),
   sport("mma", ref("Q114466", "mixed martial arts"), 20, 100, "Combat sports"),
   sport("cricket", ref("Q5375", "cricket"), 15, 150, "Cricket"),
@@ -174,7 +192,6 @@ export const NICHES: Niche[] = [
   sport("table-tennis", ref("Q3930", "table tennis"), 20, 40, "Table tennis"),
   sport("volleyball", ref("Q1734", "volleyball"), 20, 40, "Volleyball"),
   sport("rugby", ref("Q5849", "rugby union"), 20, 60, "Rugby"),
-  sport("esports", ref("Q300920", "esports"), 10, 40, "Esports"),
 
   /* Celebrities: target ~2,000 playable. K-pop group members first, so they carry their group. */
   { id: "k-pop-groups", category: "singers", by: "genre-groups", of: ref("Q213665", "K-pop"), minFame: 12, limit: 450 },
@@ -199,7 +216,7 @@ export const NICHES: Niche[] = [
   job("actors-europe", "actors", JOB.filmActor, EUROPE, 40, 120),
   job("actors-anglo", "actors", JOB.actor, [C.ca, C.au], 35, 80),
   job("comedians", "comedians", JOB.comedian, [C.us, C.uk, C.ca, C.au, C.ie], 25, 150),
-  job("presenters", "comedians", JOB.presenter, [C.us, C.uk, C.kr], 25, 120),
+  { ...job("presenters", "comedians", JOB.presenter, [C.us, C.uk, C.kr], 25, 120), notJobs: [JOB.politician, JOB.monarch, JOB.businessperson] },
 
   /* YouTubers: their own section. People famous for something else (actors, singers, athletes) are left out. */
   {
@@ -209,7 +226,8 @@ export const NICHES: Niche[] = [
     of: JOB.youtuber,
     minFame: 5,
     limit: 400,
-    notJobs: [JOB.actor, JOB.filmActor, JOB.tvActor, JOB.singer, JOB.musician, JOB.politician, JOB.presenter],
+    notJobs: [JOB.actor, JOB.filmActor, JOB.tvActor, JOB.singer, JOB.musician, JOB.politician, JOB.presenter, JOB.writer, JOB.novelist, JOB.psychologist],
+    noSport: true,
   },
   {
     id: "streamers",
@@ -218,6 +236,7 @@ export const NICHES: Niche[] = [
     of: JOB.streamer,
     minFame: 4,
     limit: 100,
-    notJobs: [JOB.actor, JOB.filmActor, JOB.singer, JOB.musician, JOB.politician],
+    notJobs: [JOB.actor, JOB.filmActor, JOB.singer, JOB.musician, JOB.politician, JOB.writer, JOB.novelist],
+    noSport: true,
   },
 ];
