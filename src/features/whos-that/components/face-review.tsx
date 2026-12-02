@@ -38,6 +38,9 @@ function inTab(f: ReviewFace, tab: Tab) {
 
 type Action = "allow" | "reject" | "reset";
 
+/** Faces rendered at a time. */
+const PAGE = 120;
+
 /**
  * Reviewing the automatic photo checks. Photos that pass play without
  * anyone looking; this page is for the ones that failed or that players
@@ -47,6 +50,9 @@ export function FaceReview() {
   const [faces, setFaces] = useState<ReviewFace[] | null>(null);
   const [tab, setTab] = useState<Tab>("attention");
   const [category, setCategory] = useState("all");
+  const [search, setSearch] = useState("");
+  // Thousands of faces after an import: render a page at a time.
+  const [limit, setLimit] = useState(PAGE);
   const [error, setError] = useState<string | null>(null);
 
   const load = () =>
@@ -74,7 +80,9 @@ export function FaceReview() {
   if (!faces) return <p className="p-10 text-center font-mono">Loading faces…</p>;
 
   const inCategory = (f: ReviewFace) => category === "all" || (category === "korean" ? f.korean : f.category === category);
-  const shown = faces.filter((f) => inTab(f, tab) && inCategory(f));
+  const q = search.trim().toLowerCase();
+  const matches = faces.filter((f) => inTab(f, tab) && inCategory(f) && (!q || f.name.toLowerCase().includes(q)));
+  const shown = matches.slice(0, limit);
   const count = (t: Tab) => faces.filter((f) => inTab(f, t) && inCategory(f)).length;
   const unchecked = faces.filter((f) => f.check === "unchecked" && f.status !== "rejected").length;
 
@@ -115,6 +123,14 @@ export function FaceReview() {
           ))}
           <option value="korean">Korean</option>
         </select>
+        <input
+          type="search"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Find a name…"
+          aria-label="Find a name"
+          className="brut-sm min-w-0 rounded-full bg-paper px-3 py-1 text-xs font-bold"
+        />
       </div>
 
       {shown.length === 0 && (
@@ -191,6 +207,11 @@ export function FaceReview() {
           </motion.li>
         ))}
       </ul>
+      {matches.length > shown.length && (
+        <button type="button" onClick={() => setLimit((n) => n + PAGE)} className="brut press mx-auto mt-6 block rounded-full bg-paper px-6 py-2 font-extrabold">
+          Show more ({matches.length - shown.length} left)
+        </button>
+      )}
     </div>
   );
 }
