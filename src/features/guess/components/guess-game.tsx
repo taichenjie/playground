@@ -1,7 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion } from "motion/react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useEffectEvent, useRef, useState } from "react";
 import { burst } from "@/components/motion/burst";
 import { CountUp } from "@/components/motion/count-up";
@@ -14,6 +14,7 @@ import { useDailyPuzzle } from "@/lib/use-daily-puzzle";
 import { useHydrated } from "@/lib/use-hydrated";
 import { MAX_GUESSES, choiceQuery, describe, parseChallenge, parseChoice, revealFrame, type Challenge, type Hidden, type Revealed } from "../logic";
 import { clueUrl } from "../media";
+import { roomHref } from "../room/logic";
 import { SETUPS, type GuessSetup, type GuessSlug } from "../setups";
 import { LiveTier, TierBadge } from "./badges";
 import { Menu } from "./menu";
@@ -75,6 +76,7 @@ type Phase = "menu" | "loading" | "playing" | "reveal" | "done";
 function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; params: URLSearchParams }) {
   const slug = setup.slug;
   const { toast, show } = useToast();
+  const router = useRouter();
   const [saved, setSaved] = useState<Saved>(() => {
     const s = load(slug);
     // Filters in the link become the free-play choice.
@@ -247,6 +249,18 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
     }
   };
 
+  /** Hosts a live room with the free-play filters, then goes to its lobby. */
+  const startRoom = async () => {
+    setPhase("loading");
+    try {
+      const { code } = await post<{ code: string }>("/api/guess/room", { section: slug, query: savedRef.current.prefs });
+      router.push(roomHref(code));
+    } catch (e) {
+      show((e as Error).message, 3000);
+      setPhase("menu");
+    }
+  };
+
   /* ----- Playing a clue ----- */
 
   const finishClue = (correct: boolean, opts: { typed?: string; forgiven?: boolean; used?: number; clue?: Revealed } = {}) => {
@@ -404,6 +418,7 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
           } else startDaily();
         }}
         onFree={startFree}
+        onRoom={startRoom}
         setPrefs={(prefs) => update((s) => ({ ...s, prefs }))}
         toast={toast}
       />

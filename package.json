@@ -8,10 +8,11 @@
   },
   "scripts": {
     "dev": "next dev",
+    "rooms": "wrangler dev -c workers/rooms/wrangler.jsonc --ip 0.0.0.0 --port 8787 --var ROOMS_SECRET:local-dev-only",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "typecheck": "next typegen && tsc --noEmit",
+    "typecheck": "next typegen && tsc --noEmit && tsc --noEmit -p workers/rooms",
     "test": "node --test \"src/**/*.test.ts\"",
     "words": "node scripts/generate-word-list.ts",
     "check": "npm run lint && npm run typecheck && npm run test && npm run build",
@@ -28,6 +29,7 @@
   },
   "devDependencies": {
     "@aws-sdk/client-s3": "^3.1177.0",
+    "@cloudflare/workers-types": "5.20261117.1",
     "@tailwindcss/turbopack": "4.3.3",
     "@tensorflow/tfjs-backend-wasm": "^4.22.0",
     "@tensorflow/tfjs-converter": "^4.22.0",
@@ -41,6 +43,7 @@
     "sharp": "^0.35.5",
     "tailwindcss": "4.3.3",
     "typescript": "^5",
-    "word-list": "^4.1.0"
+    "word-list": "^4.1.0",
+    "wrangler": "4.164.0"
   }
 }

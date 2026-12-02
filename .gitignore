@@ -48,3 +48,6 @@ next-env.d.ts
 
 # Guess library database (local SQLite; moves to hosted D1/Turso at launch)
 /data/
+
+# Wrangler (live rooms server) local state
+.wrangler/

@@ -51,6 +51,11 @@ export const sections: Section[] = [
       "Name the celebrity or athlete before the photo comes into focus. Every section has its own Daily Ten and streak, plus free play where you mix any filters you like, down to the smallest niche.",
     planned: [
       ...GUESS_SLUGS.map((slug) => ({ name: SETUPS[slug].name, blurb: SETUPS[slug].blurb, href: `/guess/${slug}` })),
+      {
+        name: "Play with friends",
+        blurb: "Live rooms for up to 8: everyone sees the same photo at the same moment, the fastest correct answer scores, first to the target wins.",
+        href: "/guess/room",
+      },
       ...UPCOMING,
     ],
     accent: { bg: "bg-faces", text: "text-faces", hex: "#a78bfa" },
