@@ -6,7 +6,8 @@
  * it takes the food's own picture on Wikidata, then photos from its Commons
  * category, until it has PER_FOOD photos. Each photo is kept only if:
  *   - its licence allows reuse with credit (Creative Commons, public domain…)
- *   - its file name doesn't say it's a drawing, map, logo, menu or package
+ *   - it is the food's own Wikidata picture, or its file name names the food
+ *   - its file name doesn't say it's a drawing, map, logo, menu, package or a plant in the field
  *   - it passes the automatic photo checks (size, focus, light), and
  *   - no person's face is the subject (no portraits of cooks or diners).
  * It's saved as a compressed WebP in public/foods/ under a neutral name, and
@@ -81,11 +82,24 @@ const FREE = /^(cc0|public domain|pd\b|pd-|cc[ -]by|ogl|godl|kogl type 1$|attrib
 
 /** Words in a file name that mean it isn't a clear photo of the food itself. */
 const NOT_A_PHOTO =
-  /\b(map|karte|logo|label|labels|etiquette|package|packaging|packet|wrapper|box|can|tin|bottle label|menu|sign|poster|advert|advertisement|stamp|coin|banknote|drawing|illustration|painting|engraving|lithograph|botanical|herbarium|diagram|chart|svg|icon|emoji|cartoon|recipe card|collage|montage|museum|statue|sculpture|plant|tree|flower|blossom|leaves|field|farm|plantation|orchard|harvest|market stall|restaurant|shop|store|factory|festival|parade|portrait)\b/i;
-/** Fruit, vegetables and herbs are fine as plants in the field; only drawings and print are out for them. */
-const NOT_A_PHOTO_PLANT = /\b(map|logo|label|package|packaging|menu|sign|poster|stamp|coin|drawing|illustration|painting|engraving|lithograph|herbarium|diagram|svg|icon|cartoon|collage|montage)\b/i;
-const PLANT_CATEGORIES = new Set(["citrus", "berries", "tropical", "nuts", "fruit", "leafy", "roots", "mushrooms", "herbs", "beans", "vegetables", "spices"]);
+  /\b(map|karte|logo|label|labels|etiquette|package|packaging|packet|wrapper|box|can|tin|bottle label|menu|sign|poster|advert|advertisement|stamp|coin|banknote|drawing|illustration|painting|engraving|lithograph|botanical|herbarium|diagram|chart|svg|icon|emoji|cartoon|recipe card|collage|montage|museum|statue|sculpture|plant|tree|flower|blossom|leaves|field|farm|plantation|orchard|harvest|market|supermarket|shelf|shelves|aisle|restaurant|shop|store|factory|festival|parade|portrait|newspaper|ad|ads|chair|sand|book|cover|page|scan|text|handwriting)\b/i;
 const BITMAP = /\.(jpe?g|png|webp|tiff?)$/i;
+
+/** Whether a file's name mentions the food by one of its names ("Pad thai in Bangkok.jpg"). */
+function namesFile(f: ImportedFood, file: string) {
+  const title = ` ${normalizeWords(file.replace(/\.[a-z]+$/i, ""))} `;
+  return [f.name, ...f.aliases].some((n) => {
+    const w = normalizeWords(n);
+    return w.length >= 3 && title.includes(` ${w} `);
+  });
+}
+const normalizeWords = (s: string) =>
+  s
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
 
 /** Files in a Commons category (not its subcategories), up to `limit`. */
 async function categoryFiles(category: string, limit: number): Promise<string[]> {
@@ -185,7 +199,6 @@ for (const [n, f] of list.entries()) {
   const have = photos.filter((p) => p.food === f.qid && p.status !== "rejected" && p.checks.passed).length;
   if (have >= PER_FOOD) continue;
   const tried = new Set(photos.filter((p) => p.food === f.qid).map((p) => p.file));
-  const banned = PLANT_CATEGORIES.has(f.category) ? NOT_A_PHOTO_PLANT : NOT_A_PHOTO;
 
   let candidates = f.images.filter((x) => BITMAP.test(x));
   try {
@@ -193,7 +206,11 @@ for (const [n, f] of list.entries()) {
   } catch (e) {
     console.log(`    Commons category failed (${(e as Error).message.slice(0, 60)})`);
   }
-  candidates = [...new Set(candidates)].filter((x) => BITMAP.test(x) && !banned.test(x.replace(/[_.-]/g, " ")) && !tried.has(x));
+  // The food's own picture always counts; from its category, only files whose name says what they show.
+  const own = new Set(f.images);
+  candidates = [...new Set(candidates)].filter(
+    (x) => BITMAP.test(x) && !NOT_A_PHOTO.test(x.replace(/[_.-]/g, " ")) && !tried.has(x) && (own.has(x) || namesFile(f, x)),
+  );
   console.log(`[${n + 1}/${list.length}] ${f.name}: has ${have}, ${candidates.length} candidates`);
   if (dryRun) {
     for (const c of candidates.slice(0, PER_FOOD - have)) console.log(`    ${c}`);

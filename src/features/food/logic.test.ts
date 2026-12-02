@@ -7,7 +7,7 @@ import { SETUPS } from "../guess/setups.ts";
 import { SOURCES } from "../../../scripts/food-catalog.ts";
 import { CUISINES, FOOD_CATEGORIES, FOOD_THEMES, PICKER_THEMES, foodTag } from "./categories.ts";
 import { SECTION, answerIdFor, facetsOf, syncFoods, tierOf, type FoodPhoto, type ImportedFood } from "./library.ts";
-import { cleanAliases, cuisinesFor, otherNumber } from "./logic.ts";
+import { answerName, cleanAliases, cuisinesFor, goodAnswer, otherNumber } from "./logic.ts";
 
 const food = SETUPS.food;
 
@@ -80,6 +80,19 @@ describe("never telling where a food comes from", () => {
 });
 
 describe("accepted names", () => {
+  it("uses a plant's common name, not its scientific one", () => {
+    assert.equal(answerName("Nephelium lappaceum", true, ["rambutan", "Nephelium lappaceum L."]), "Rambutan");
+    assert.equal(answerName("durian", true, ["Durio"]), "Durian");
+    assert.equal(answerName("Ribes", true, []), null);
+    assert.equal(answerName("Brassica rapa subsp. chinensis", true, ["bok choy", "pak choi"]), "Bok choy");
+    assert.equal(answerName("ramen", false, []), "Ramen");
+  });
+
+  it("turns down generic names, whole classes and foods the game shouldn't show", () => {
+    for (const bad of ["Meat", "Drinking water", "Spanish wine", "Chinese noodles", "German sausages", "Monkey brains"]) assert.equal(goodAnswer(bad), false, bad);
+    for (const good of ["Peking duck", "Thai iced tea", "French fries", "Pho"]) assert.equal(goodAnswer(good), true, good);
+  });
+
   it("switches the last word between singular and plural", () => {
     assert.equal(otherNumber("Taco"), "Tacos");
     assert.equal(otherNumber("Tacos"), "Taco");

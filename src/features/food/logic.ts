@@ -105,3 +105,43 @@ export function cleanAliases(name: string, names: string[], allNames: string[]):
   }
   return out;
 }
+
+/* ---------- Which names make a good answer ---------- */
+
+/** Things that aren't a guessable food, or that the game shouldn't show. */
+const DENY = new Set(
+  [
+    "alcoholic beverage", "drinking water", "water", "colostrum", "meat", "milk", "cereal", "wheat", "maize", "flour", "grain", "egg",
+    "monkey brains", "shark", "common sunflower", "dog meat", "cat meat", "whale meat", "shark fin soup", "turtle soup", "bushmeat", "blood", "breast milk",
+  ].map(normalize),
+);
+
+/** "German", "Chinese"…: a name that is only a nationality and a generic word ("Spanish wine", "Chinese noodles") is a class, not a food. */
+const DEMONYM =
+  /^(american|argentine|australian|austrian|belgian|brazilian|british|bulgarian|burmese|cambodian|canadian|chilean|chinese|colombian|croatian|cuban|czech|danish|dutch|egyptian|english|ethiopian|filipino|finnish|french|georgian|german|greek|hungarian|indian|indonesian|iranian|irish|israeli|italian|jamaican|japanese|korean|lebanese|malaysian|mexican|moroccan|nepali|norwegian|pakistani|peruvian|persian|polish|portuguese|romanian|russian|scottish|serbian|singaporean|spanish|sri lankan|swedish|swiss|taiwanese|thai|tibetan|turkish|ukrainian|vietnamese|welsh)\s+(.+)$/i;
+
+/** A scientific name: "Nephelium lappaceum", "Brassica rapa subsp. chinensis". */
+export const isLatinName = (name: string) => /^[A-Z][a-z]+ [a-z]+( (subsp|var)\. [a-z]+)?$/.test(name) || /\b(subsp|var)\.\s/.test(name);
+
+/**
+ * The answer name for a food: its English name, or for a plant or animal
+ * listed under its scientific name, its common English name if it has one.
+ * null when there's no good answer.
+ */
+export function answerName(label: string, isTaxon: boolean, englishAliases: string[]): string | null {
+  const name = label.replace(/^./, (c) => c.toUpperCase());
+  // A taxon's English label is lower case when it's a common name ("durian"); a capitalised word is a genus ("Ribes").
+  const latin = isLatinName(label) || (isTaxon && /^[A-Z][a-z]+$/.test(label));
+  if (!latin) return name;
+  const common = englishAliases.filter((a) => !isLatinName(a) && /^[\p{Script=Latin}\s'’-]+$/u.test(a) && a.length <= 30).sort((a, b) => a.length - b.length)[0];
+  return common ? common.replace(/^./, (c) => c.toUpperCase()) : null;
+}
+
+/** Whether a name makes a fair answer: not a generic word, a whole class ("Spanish wine") or something the game shouldn't show. */
+export function goodAnswer(name: string): boolean {
+  const key = normalize(name);
+  if (GENERIC.has(key) || DENY.has(key)) return false;
+  const m = name.match(DEMONYM);
+  if (m && (GENERIC.has(normalize(m[2])) || GENERIC.has(normalize(otherNumber(m[2]) ?? "")))) return false;
+  return true;
+}

@@ -22,7 +22,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { FOOD_CATEGORIES } from "../src/features/food/categories.ts";
 import type { ImportedFood } from "../src/features/food/library.ts";
-import { cleanAliases, cuisinesFor } from "../src/features/food/logic.ts";
+import { answerName, cleanAliases, cuisinesFor, goodAnswer } from "../src/features/food/logic.ts";
 import { EXCLUDED_KINDS, IMPORT_FILE, NAME_LANGUAGES, SOURCES, type Source } from "./food-catalog.ts";
 
 const UA = "PlaygroundFoodBuilder/0.1 (offline build script)";
@@ -144,12 +144,12 @@ function merge(results: Map<string, Found[]>): Found[] {
   return out;
 }
 
-type Details = { origins: Set<string>; continents: Map<string, Set<string>>; images: string[]; commons: string | null; names: Set<string> };
+type Details = { origins: Set<string>; continents: Map<string, Set<string>>; images: string[]; commons: string | null; names: Set<string>; taxon: boolean; english: string[] };
 
 /** Origins (P495, and the country of a P2012 cuisine), their continents, pictures and the Commons category, 200 foods per query. */
 async function details(qids: string[]): Promise<Map<string, Details>> {
   const out = new Map<string, Details>();
-  for (const q of qids) out.set(q, { origins: new Set(), continents: new Map(), images: [], commons: null, names: new Set() });
+  for (const q of qids) out.set(q, { origins: new Set(), continents: new Map(), images: [], commons: null, names: new Set(), taxon: false, english: [] });
   for (const [i, batch] of chunks(qids, 200).entries()) {
     console.log(`  details ${i + 1}/${Math.ceil(qids.length / 200)}…`);
     const rows = await sparql(`SELECT ?x ?o ?cont WHERE {
@@ -178,6 +178,17 @@ async function details(qids: string[]): Promise<Map<string, Details>> {
   UNION { ?x rdfs:label ?n . FILTER(LANG(?n) IN (${NAME_LANGUAGES.map((l) => `"${l}"`).join(", ")})) }
 }`);
     for (const r of names) out.get(r.x)!.names.add(r.n);
+    // Plants and animals listed under their scientific name, with their English aliases (their common names).
+    const taxa = await sparql(`SELECT ?x ?a WHERE {
+  VALUES ?x { ${values(batch)} }
+  ?x wdt:P225 [] .
+  OPTIONAL { ?x skos:altLabel ?a . FILTER(LANG(?a) = "en") }
+}`);
+    for (const r of taxa) {
+      const d = out.get(r.x)!;
+      d.taxon = true;
+      if (r.a) d.english.push(r.a);
+    }
   }
   return out;
 }
@@ -219,7 +230,9 @@ async function main() {
     const d = info.get(f.qid)!;
     if (!d.images.length) return [];
     const origins = [...d.origins].sort();
-    const name = f.name.replace(/^./, (c) => c.toUpperCase());
+    const name = answerName(f.name, d.taxon, d.english);
+    if (!name || !goodAnswer(name)) return [];
+    if (name !== f.name.replace(/^./, (c) => c.toUpperCase())) d.names.add(f.name);
     return [
       {
         qid: f.qid,
