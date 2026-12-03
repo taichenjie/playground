@@ -1,8 +1,27 @@
 import "server-only";
 import { judge } from "@/lib/guess/judge";
-import { dailyAnswer, dailyCandidates, type DailyCandidate } from "@/features/guess/server";
+import {
+  dailyAnswer,
+  dailyCandidates,
+  type DailyCandidate,
+} from "@/features/guess/server";
 import type { GuessSlug } from "@/features/guess/setups";
-import { COUNTRY_KINDS, TOPICS, answerShape, letterFeedback, pickDaily, plainName, themeFor, topicLabel, type DailyPicture, type DailyTheme, type Picked, type Topic } from "./logic";
+import { shiftLevel } from "@/lib/guess/levels";
+import {
+  COUNTRY_KINDS,
+  DAILY_KIND_SHIFT,
+  TOPICS,
+  answerShape,
+  letterFeedback,
+  pickDaily,
+  plainName,
+  themeFor,
+  topicLabel,
+  type DailyPicture,
+  type DailyTheme,
+  type Picked,
+  type Topic,
+} from "./logic";
 
 /*
  * The Pixiq Daily on the server. The browser gets each picture's photo key,
@@ -19,9 +38,25 @@ function picks(day: number): Picked<DailyCandidate>[] {
   const pools: Partial<Record<Topic, DailyCandidate[]>> = {};
   for (const t of TOPICS) {
     const seen = new Set<string>();
-    pools[t.id] = t.sections.flatMap((s) => dailyCandidates(s as GuessSlug, t.id === "country" ? COUNTRY_KINDS : undefined)).filter((x) => !seen.has(x.id) && seen.add(x.id));
+    pools[t.id] = t.sections
+      .flatMap((s) =>
+        dailyCandidates(
+          s as GuessSlug,
+          t.id === "country" ? COUNTRY_KINDS : undefined,
+        ),
+      )
+      .filter((x) => !seen.has(x.id) && seen.add(x.id))
+      .map((x) =>
+        DAILY_KIND_SHIFT[x.kind]
+          ? { ...x, level: shiftLevel(x.level, DAILY_KIND_SHIFT[x.kind]) }
+          : x,
+      );
   }
-  const out = pickDaily(pools, day, themeFor(day) as DailyTheme<DailyCandidate> | null);
+  const out = pickDaily(
+    pools,
+    day,
+    themeFor(day) as DailyTheme<DailyCandidate> | null,
+  );
   cache.set(day, out);
   // Keep yesterday, today and tomorrow (time zones) at most.
   for (const d of cache.keys()) if (Math.abs(d - day) > 2) cache.delete(d);
@@ -35,7 +70,16 @@ export function dailyPictures(day: number): DailyPicture[] {
   return picks(day).flatMap((x, slot) => {
     const a = answerOf(x);
     if (!a) return [];
-    return [{ slot, topic: x.topic, label: topicLabel(x.topic), image: x.image, shape: answerShape(a.name), ...(x.logo ? { logo: true as const } : {}) }];
+    return [
+      {
+        slot,
+        topic: x.topic,
+        label: topicLabel(x.topic),
+        image: x.image,
+        shape: answerShape(a.name),
+        ...(x.logo ? { logo: true as const } : {}),
+      },
+    ];
   });
 }
 
@@ -45,8 +89,13 @@ export function dailyGuess(day: number, slot: number, typed: string) {
   const a = x && answerOf(x);
   if (!a) return null;
   const text = typed.slice(0, 80);
-  const verdict = judge(text, { id: a.answerId, name: a.name, aliases: a.aliases }, a.everyone);
-  if (verdict.correct) return { correct: true as const, name: plainName(a.name) };
+  const verdict = judge(
+    text,
+    { id: a.answerId, name: a.name, aliases: a.aliases },
+    a.everyone,
+  );
+  if (verdict.correct)
+    return { correct: true as const, name: plainName(a.name) };
   return { correct: false as const, feedback: letterFeedback(text, a.name) };
 }
 
@@ -54,6 +103,8 @@ export function dailyGuess(day: number, slot: number, typed: string) {
 export function dailyAnswers(day: number) {
   return picks(day).flatMap((x, slot) => {
     const a = answerOf(x);
-    return a ? [{ slot, name: plainName(a.name), tag: a.tag, credit: a.credit }] : [];
+    return a
+      ? [{ slot, name: plainName(a.name), tag: a.tag, credit: a.credit }]
+      : [];
   });
 }
