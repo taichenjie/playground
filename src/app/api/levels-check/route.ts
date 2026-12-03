@@ -7,8 +7,8 @@ import { isLevel, isReach, withOverride, type PictureLevel, type Reach } from "@
 
 /*
  * Development-only endpoint behind the /guess/review/levels page, where a
- * person hand-checks the level and region tag of the Faces that start Easy
- * or Medium (the ones the Daily and default play lean on). Decisions save
+ * person hand-checks the level of the Global Faces that start Easy or Medium
+ * (the ones the Daily and default play lean on), one swipe each. Decisions save
  * into src/features/guess/levels.json, which is committed, so they survive
  * a new database. Returns 404 in production builds.
  */
@@ -42,8 +42,8 @@ export async function GET() {
       const o = overrides[f.id];
       return { id: f.id, name: f.name, category: f.category, country: f.country, image: f.image, fame: f.fame, auto, ...withOverride(auto, o), checked: !!o?.checked };
     })
-    // Only Faces that start Easy or Medium need a hand check; the best known first.
-    .filter((f) => f.auto.level !== "hard" || f.checked)
+    // Only the Faces the Daily and default play lean on need a hand check: Global ones that start Easy or Medium. Best known first.
+    .filter((f) => (f.auto.level !== "hard" && f.auto.reach === "global") || f.checked)
     .sort((a, b) => b.fame - a.fame || a.name.localeCompare(b.name));
   return Response.json(faces, { headers: { "Cache-Control": "no-store" } });
 }
