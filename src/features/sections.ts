@@ -50,6 +50,11 @@ export const sections: Section[] = [
     description:
       "Name the celebrity, athlete or YouTuber before the photo comes into focus. Every section has its own Daily Ten and streak, plus free play where you mix any filters you like, down to the smallest niche.",
     planned: [
+      {
+        name: "Pixiq Daily",
+        blurb: "Six pictures at once, two minutes, the same six for everyone: a face, a place, a dish, an animal, a thing and a brand.",
+        href: "/daily",
+      },
       ...GUESS_SLUGS.map((slug) => ({ name: SETUPS[slug].name, blurb: SETUPS[slug].blurb, href: `/guess/${slug}` })),
       {
         name: "Play with friends",

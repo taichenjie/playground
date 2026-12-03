@@ -437,6 +437,30 @@ Code lives in `src/lib/guess/`:
 
 **Player reports.** Players can report a photo; three reports take it out of play.
 
+## Pixiq Daily (/daily)
+
+One Daily across every Guess topic, the same six pictures for everyone that
+day (rules in `src/features/guess-daily/logic.ts`, server in `server.ts`,
+API at `/api/daily`):
+
+- Six pictures at once, shown whole and sharp, each with its topic label: one
+  famous face (Easy), four from four other topics, and a wildcard from any
+  topic. Global pictures only, exactly one Hard, ordered easy to hard. Country
+  plays only its landmark, flag and map photos. Car joins once it exists.
+- Within a topic and level, pictures play in a fixed shuffled order, one step
+  a day, so nothing repeats until that whole list has played.
+- A typed box per picture with letter blanks in the answer's shape; 3 tries,
+  each wrong try showing Wordle-style letter colours (green letters fill the
+  blanks). Surnames and small typos count (the usual Guess judging).
+- Two minutes; auto-submits at 0:00, Done finishes early. Clock and tries are
+  kept in the browser (honour system); answers stay on the server until the end.
+- Results are a focus rating (Pin sharp, Sharp, Soft focus, Blurry, Lens cap
+  on), the six pictures with misses blurred (tap for the answer, your tries
+  and the photo credit), a share line with squares, and the player's own
+  streak and best. No other players' scores are stored.
+- Themed days (Football Friday first) hook in through `THEMED_DAYS` in
+  `logic.ts`; none are switched on yet.
+
 ## Phone link
 
 `npm run phone` starts the dev server and a free Cloudflare quick tunnel, and
