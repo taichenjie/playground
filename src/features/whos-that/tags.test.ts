@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { EXCLUDED_JOB, MUSICAL_GROUP, decadesPlayed, genderTag, genreBuckets, isSeniorTeam, positionLabel } from "./tags.ts";
-import { knownWidely, knownWorldwide, nameCounts, singleNames } from "./logic.ts";
+import { nameCounts, singleNames } from "./logic.ts";
+import { faceTags } from "../guess/levels.ts";
+import { countryById } from "../country/countries.ts";
 
 describe("people tags", () => {
   it("keeps senior teams and drops youth and reserve sides", () => {
@@ -42,13 +44,17 @@ describe("people tags", () => {
   });
 });
 
-describe("reach", () => {
-  it("counts the hand-picked roster as known worldwide, and holds imports and Korean stars to the fame bar", () => {
-    assert.ok(knownWorldwide({ korean: false, fame: 10 }));
-    assert.ok(!knownWorldwide({ korean: true, fame: 10 }));
-    assert.ok(!knownWorldwide({ korean: false, fame: 30, niches: ["nba"] }));
-    assert.ok(knownWorldwide({ korean: false, fame: 80, niches: ["nba"] }));
-    assert.ok(knownWidely({ korean: false, fame: 20, niches: ["youtubers"] }) && !knownWidely({ korean: false, fame: 6, niches: ["youtubers"] }));
+describe("levels for faces", () => {
+  const continentOf = (iso: string) => countryById(iso)?.continent;
+  it("sets the level from fame, and tags people known only at home with their region", () => {
+    assert.deepEqual(faceTags({ fame: 150, country: "kr", region: "korea" }, continentOf), { level: "easy", reach: "global" });
+    assert.deepEqual(faceTags({ fame: 60, country: "us", region: "anglo" }, continentOf), { level: "medium", reach: "global" });
+    assert.deepEqual(faceTags({ fame: 12, country: "kr", region: "korea" }, continentOf), { level: "hard", reach: "asia" });
+    assert.deepEqual(faceTags({ fame: 12, country: "au", region: "anglo" }, continentOf), { level: "hard", reach: "oceania" });
+    assert.deepEqual(faceTags({ fame: 12, country: "br", region: "latam" }, continentOf), { level: "hard", reach: "americas" });
+    // No country: the old region tag decides, and an unknown one stays Global.
+    assert.deepEqual(faceTags({ fame: 12, region: "europe" }, continentOf), { level: "hard", reach: "europe" });
+    assert.deepEqual(faceTags({ fame: 12, region: "anglo" }, continentOf), { level: "hard", reach: "global" });
   });
 });
 

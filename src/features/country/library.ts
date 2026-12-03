@@ -11,11 +11,12 @@ import { getMeta, retireMissing, setMeta, setQuality, upsertAnswer, upsertClue, 
 import type { Facets } from "../../lib/guess/filters.ts";
 import { priorRating } from "../../lib/guess/rating.ts";
 import { hash, type Credit } from "../guess/logic.ts";
+import { countryPhotoTags } from "../guess/levels.ts";
 import { COUNTRIES, type Country } from "./countries.ts";
 
 export const SECTION = "countries";
 /** Bump when the way photos.json maps into the database changes, to force a re-sync. */
-const SYNC_RULES = "1: first version";
+const SYNC_RULES = "2: picture levels and region tags";
 
 /**
  * What a photo shows. A round's ladder takes one photo per step, hardest
@@ -52,8 +53,8 @@ export type CountryPhoto = {
 
 export const answerIdFor = (iso: string) => `country-${iso.toLowerCase()}`;
 
-/** A country's filter tags: its continent, and "known" (the ~50 best-known) or "more". */
-export const facetsOf = (c: Country): Facets => ({ continent: [c.continent], tier: [c.known ? "known" : "more"] });
+/** A country's filter tags: its continent. Its photos' levels and region tags come from countryPhotoTags. */
+export const facetsOf = (c: Country): Facets => ({ continent: [c.continent] });
 
 /**
  * A photo's starting difficulty, before players teach it: how revealing its
@@ -88,6 +89,7 @@ export function syncCountries(db: Db, photos: CountryPhoto[], force = false): bo
         credit: p.credit,
         width: p.width,
         height: p.height,
+        ...countryPhotoTags(c, p.kind),
         prior: priorFor(p.kind, c.known),
         reviewed: p.status === "allowed" ? "approved" : p.status === "rejected" ? "rejected" : null,
       });

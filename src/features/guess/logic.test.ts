@@ -2,9 +2,12 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { mulberry32 } from "../../lib/daily.ts";
 import { facetsOf } from "../whos-that/library.ts";
+import { faceTags } from "./levels.ts";
+import type { Facets } from "../../lib/guess/filters.ts";
 import type { Category, Face, Region } from "../whos-that/logic.ts";
 import {
   EVERYONE,
+  MIN_POOL,
   challengeQuery,
   choiceQuery,
   dailyRound,
@@ -31,6 +34,11 @@ const { athlete, celebrity } = SETUPS;
 const cats: Category[] = ["athletes", "singers", "actors", "comedians", "creators", "public"];
 const regions: Region[] = ["anglo", "anglo", "europe", "latam", "asia", "korea"];
 const sports = ["Football", "Football", "Basketball", "Tennis", "Golf"];
+/** A face's facets plus its picture's level and region tag, as the server gives them. */
+function tagged(face: Face): Facets {
+  const t = faceTags(face, () => undefined);
+  return { ...facetsOf(face), level: [t.level], reach: [t.reach] };
+}
 /** 600 made-up faces, half athletes, every region and era. */
 const library = Array.from({ length: 600 }, (_, i) => {
   const region = regions[i % regions.length];
@@ -43,10 +51,10 @@ const library = Array.from({ length: 600 }, (_, i) => {
     sport: i % 2 === 0 ? sports[(i / 2) % sports.length] : null,
     fame: (i * 37) % 150,
   } as Face;
-  return { id: `c${face.id}`, answerId: face.id, facets: facetsOf(face), rating: -face.fame, fame: face.fame, korean: face.korean };
+  return { id: `c${face.id}`, answerId: face.id, facets: tagged(face), rating: -face.fame, fame: face.fame, korean: face.korean };
 });
 const q = (s: string) => new URLSearchParams(s);
-const choose = (facets: Choice["facets"], level: Choice["level"] = "normal"): Choice => ({ facets, level, count: 10 });
+const choose = (facets: Choice["facets"], level: Choice["level"] = "mix", home?: Choice["home"]): Choice => ({ facets, level, count: 10, ...(home ? { home } : {}) });
 
 describe("choices in links", () => {
   it("reads several values per filter, drops unknown filters and values, and writes them back the same way", () => {
@@ -82,9 +90,9 @@ describe("pools", () => {
     assert.ok(pool.every((x) => ["Tennis", "Golf"].includes(x.facets.sport[0]) && x.facets.era[0] === "legends"));
   });
 
-  it("keeps lesser-known Korean stars out of Worldwide, and shows them all when Korea is picked", () => {
+  it("keeps Hard pictures out of an unfiltered Mix, and shows them all when Korea is picked", () => {
     const world = poolFor(library, celebrity, EVERYONE);
-    assert.ok(world.every((x) => !x.korean || x.fame >= 50));
+    assert.ok(world.every((x) => x.fame >= 50));
     assert.ok(world.some((x) => x.korean));
     const korea = poolFor(library, celebrity, choose({ region: ["korea"] }));
     assert.ok(korea.every((x) => x.korean) && korea.some((x) => x.fame < 50));
@@ -93,7 +101,7 @@ describe("pools", () => {
   it("keeps imported people known only in their niche out of unfiltered play, and shows them once any filter is picked", () => {
     const imported = (id: string, fame: number, team: string) => {
       const face = { id, category: "athletes", korean: false, region: "europe", born: 1995, sport: "Football", fame, niches: ["premier-league"], tags: { team: [team] } } as unknown as Face;
-      return { id: `c${id}`, answerId: id, facets: facetsOf(face), rating: 0, fame, korean: false };
+      return { id: `c${id}`, answerId: id, facets: tagged(face), rating: 0, fame, korean: false };
     };
     const lib = [...library, imported("star", 120, "Arsenal F.C."), imported("squad", 12, "Arsenal F.C.")];
     const everyone = poolFor(lib, athlete, EVERYONE).map((x) => x.answerId);
@@ -103,12 +111,35 @@ describe("pools", () => {
     }
   });
 
-  it("makes difficulty relative to the filtered pool", () => {
+  it("plays only the picked level", () => {
     const all = poolFor(library, athlete, choose({ sport: ["Football"] }));
-    const easy = poolFor(library, athlete, choose({ sport: ["Football"] }, "easy"));
-    const hard = poolFor(library, athlete, choose({ sport: ["Football"] }, "hard"));
-    assert.equal(easy.length, Math.ceil(all.length / 3));
-    assert.ok(Math.max(...easy.map((x) => x.rating)) <= Math.min(...hard.map((x) => x.rating)));
+    const levels = (["easy", "medium", "hard"] as const).map((l) => poolFor(library, athlete, choose({ sport: ["Football"] }, l)));
+    assert.equal(levels.reduce((n, p) => n + p.length, 0), all.length);
+    (["easy", "medium", "hard"] as const).forEach((l, i) => assert.ok(levels[i].length > 0 && levels[i].every((x) => x.facets.level[0] === l)));
+    assert.ok(levels[0].every((x) => x.fame >= 100));
+  });
+
+  it("leans an unfiltered round to global pictures plus the player's own region", () => {
+    const away = poolFor(library, celebrity, choose({}, "hard"));
+    assert.ok(away.every((x) => x.facets.reach[0] === "global"));
+    const home = poolFor(library, celebrity, choose({}, "hard", "asia"));
+    assert.ok(home.some((x) => x.facets.reach[0] === "asia"));
+    assert.ok(home.every((x) => ["global", "asia"].includes(x.facets.reach[0])));
+    // A filter opens every region.
+    assert.ok(poolFor(library, celebrity, choose({ category: ["singers"] }, "hard")).some((x) => x.facets.reach[0] !== "global"));
+    // The home region comes from the link, never goes back into one, and isn't a filter.
+    const c = parseChoice(celebrity, q("home=asia&level=hard"));
+    assert.equal(c.home, "asia");
+    assert.equal(choiceQuery(celebrity, c), "level=hard");
+    assert.equal(parseChoice(celebrity, q("home=global")).home, undefined);
+  });
+
+  it("skips a narrowing that would leave too little to play", () => {
+    const few = library.filter((x) => x.facets.category[0] === "creators").slice(0, 40);
+    // Fewer than MIN_POOL of these are Easy or Medium, so Mix keeps the Hard ones too.
+    assert.ok(few.filter((x) => x.facets.level[0] !== "hard").length < MIN_POOL);
+    const pool = poolFor(few, SETUPS.youtuber, EVERYONE);
+    assert.ok(pool.length >= MIN_POOL && pool.some((x) => x.facets.level[0] === "hard"));
   });
 
   it("counts each choice holding the other filters, so the menu can show sizes", () => {

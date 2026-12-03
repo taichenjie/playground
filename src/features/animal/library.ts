@@ -10,11 +10,12 @@
 import { getMeta, retireMissing, setMeta, setQuality, upsertAnswer, upsertClue, type Db } from "../../lib/guess/db.ts";
 import { famePercentiles, priorRating } from "../../lib/guess/rating.ts";
 import { hash } from "../guess/logic.ts";
+import { animalTags } from "../guess/levels.ts";
 import { easinessFor, facetsOf, type Animal, type AnimalPhoto } from "./logic.ts";
 
 export const SECTION = "animals";
 /** Bump when the way the lists map into the database changes, to force a re-sync. */
-const SYNC_RULES = "1: first version";
+const SYNC_RULES = "2: picture levels and region tags";
 
 /**
  * Copies the animals and their photos into the database when either list has
@@ -25,7 +26,8 @@ export function syncAnimals(db: Db, animals: Animal[], photos: AnimalPhoto[], fo
   const version = String(hash(SYNC_RULES + JSON.stringify(animals) + JSON.stringify(photos)));
   if (!force && getMeta(db, "animals:source") === version) return false;
   const percentile = new Map(famePercentiles(animals.map((a) => a.fame)).map((p, i) => [animals[i].id, p]));
-  const known = new Set(animals.map((a) => a.id));
+  const byId = new Map(animals.map((a) => [a.id, a]));
+  const known = new Set(byId.keys());
   db.exec("BEGIN");
   try {
     for (const a of animals) {
@@ -42,6 +44,7 @@ export function syncAnimals(db: Db, animals: Animal[], photos: AnimalPhoto[], fo
         width: p.width,
         height: p.height,
         focus: p.focus,
+        ...animalTags(byId.get(p.animal)!, p.kind),
         prior: priorRating(easinessFor(percentile.get(p.animal) ?? 0.5, p.kind)),
         reviewed: p.status === "allowed" ? "approved" : p.status === "rejected" ? "rejected" : null,
       });

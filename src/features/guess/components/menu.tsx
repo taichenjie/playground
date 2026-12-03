@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { GameHeader } from "@/components/games/game-header";
 import { Toast, type ToastState } from "@/components/games/toast";
 import { ROUND, ROUND_CHOICES, scoreOf } from "@/lib/guess/scoring";
+import { browserTimeZone, withHome } from "@/lib/guess/levels";
 import { choiceQuery, clockFor, describe, levelsFor, optionsFor, parseChoice, type Challenge, type Choice } from "../logic";
 import { MIN_CLUES } from "../room/logic";
 import { plural, type GuessSetup } from "../setups";
@@ -46,7 +47,7 @@ export function Menu({
   const [counts, setCounts] = useState<{ query: string; data: Counts } | null>(null);
   useEffect(() => {
     let current = true;
-    fetch(`/api/guess/options?section=${setup.slug}${query ? `&${query}` : ""}`)
+    fetch(`/api/guess/options?section=${setup.slug}&${withHome(query, browserTimeZone())}`)
       .then((r) => r.json())
       .then((data: Counts) => {
         if (current) setCounts({ query, data });
@@ -180,7 +181,7 @@ export function Menu({
                 </FilterRow>
               );
             })}
-            <FilterRow label="Difficulty" hint={setup.levels ? "which countries can come up" : "relative to your mix"}>
+            <FilterRow label="Difficulty" hint="each picture is Easy, Medium or Hard">
               {levelsFor(setup).map((l) => (
                 <Chip key={l.id} on={choice.level === l.id} title={l.note} onClick={() => set({ ...choice, level: l.id })}>
                   {l.label}

@@ -9,6 +9,7 @@ import { buildLadder, clockFor, dailyRound, describe as describeChoice, ladderId
 import { SETUPS, plural } from "../guess/setups.ts";
 import { COUNTRIES, KNOWN } from "./countries.ts";
 import { SECTION, answerIdFor, facetsOf, syncCountries, type CountryPhoto } from "./library.ts";
+import { DAILY_COUNTRY_KINDS, EASY_COUNTRIES, countryPhotoTags } from "../guess/levels.ts";
 import { ROOM, apply, newRoom } from "../guess/room/logic.ts";
 
 const country = SETUPS.country;
@@ -129,15 +130,35 @@ describe("country rooms", () => {
 });
 
 describe("country levels", () => {
-  const items: Item[] = COUNTRIES.map((c) => ({ id: c.id, answerId: c.id, facets: facetsOf(c), rating: 1500 }));
+  // A ladder plays at its country's level: that of its flag.
+  const items: Item[] = COUNTRIES.map((c) => {
+    const t = countryPhotoTags(c, "flag");
+    return { id: c.id, answerId: c.id, facets: { ...facetsOf(c), level: [t.level], reach: [t.reach] }, rating: 1500 };
+  });
 
-  it("plays the well-known countries in Normal, Easy and the daily, every country in Geography nerd", () => {
-    const normal = poolFor(items, country, parseChoice(country, new URLSearchParams("")));
+  it("tags each photo by its country and kind", () => {
+    const jp = COUNTRIES.find((c) => c.id === "JP")!;
+    const ma = COUNTRIES.find((c) => c.id === "MA")!;
+    const td = COUNTRIES.find((c) => c.id === "TD")!;
+    assert.deepEqual(countryPhotoTags(jp, "flag"), { level: "easy", reach: "global" });
+    assert.deepEqual(countryPhotoTags(jp, "food"), { level: "medium", reach: "global" });
+    assert.deepEqual(countryPhotoTags(jp, "street"), { level: "hard", reach: "global" });
+    assert.deepEqual(countryPhotoTags(ma, "landmark"), { level: "medium", reach: "global" });
+    assert.deepEqual(countryPhotoTags(td, "flag"), { level: "hard", reach: "africa" });
+    assert.ok([...EASY_COUNTRIES].every((id) => KNOWN.has(id)));
+    assert.deepEqual(DAILY_COUNTRY_KINDS, ["landmark", "flag", "map"]);
+  });
+
+  it("plays the well-known countries in Mix and the daily, each level on its own, every country once a continent is picked", () => {
+    const mix = poolFor(items, country, parseChoice(country, new URLSearchParams("")));
     const easy = poolFor(items, country, parseChoice(country, new URLSearchParams("level=easy")));
+    const medium = poolFor(items, country, parseChoice(country, new URLSearchParams("level=medium")));
     const hard = poolFor(items, country, parseChoice(country, new URLSearchParams("level=hard")));
-    assert.equal(normal.length, 50);
-    assert.equal(easy.length, 50);
-    assert.equal(hard.length, COUNTRIES.length);
+    assert.equal(mix.length, 50);
+    assert.equal(easy.length, EASY_COUNTRIES.size);
+    assert.equal(medium.length, 50 - EASY_COUNTRIES.size);
+    assert.equal(hard.length, COUNTRIES.length - 50);
+    assert.equal(poolFor(items, country, parseChoice(country, new URLSearchParams("continent=africa"))).length, COUNTRIES.filter((c) => c.continent === "africa").length);
     for (let day = 1; day < 20; day++) for (const x of dailyRound(items, country, day)) assert.ok(KNOWN.has(x.id));
     assert.equal(describeChoice(country, parseChoice(country, new URLSearchParams("level=hard&continent=africa"))), "Africa · Geography nerd");
   });

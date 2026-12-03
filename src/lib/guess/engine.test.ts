@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { clearReports, clueReviews, countByFacet, getClue, namesIn, nicheRatings, openDb, queryClues, recordPlay, reportClue, setQuality, upsertAnswer, upsertClue, type Db } from "./db.ts";
-import { byLevel, facetCounts, matchesFilter } from "./filters.ts";
+import { facetCounts, matchesFilter } from "./filters.ts";
+import { homeFromTimeZone, levelByFame, shiftLevel, withHome, withOverride } from "./levels.ts";
 import { contextualRating, famePercentiles, NICHE_FULL_PLAYS, NICHE_MIN_PLAYS, playScore, priorRating, successChance, updateRating } from "./rating.ts";
 
 describe("ratings", () => {
@@ -37,6 +38,39 @@ describe("ratings", () => {
   });
 });
 
+describe("picture levels and region tags", () => {
+  it("set a level from fame and shift it within Easy to Hard", () => {
+    assert.equal(levelByFame(120, { easy: 100, medium: 50 }), "easy");
+    assert.equal(levelByFame(50, { easy: 100, medium: 50 }), "medium");
+    assert.equal(levelByFame(49, { easy: 100, medium: 50 }), "hard");
+    assert.equal(shiftLevel("easy", 2), "hard");
+    assert.equal(shiftLevel("hard", 1), "hard");
+    assert.equal(shiftLevel("medium", -5), "easy");
+  });
+
+  it("let a hand check win, ignoring anything that isn't a level or region", () => {
+    const auto = { level: "medium", reach: "global" } as const;
+    assert.deepEqual(withOverride(auto, { level: "easy" }), { level: "easy", reach: "global" });
+    assert.deepEqual(withOverride(auto, { reach: "asia", checked: true }), { level: "medium", reach: "asia" });
+    assert.deepEqual(withOverride(auto, { level: "nope" as never }), auto);
+    assert.deepEqual(withOverride(auto, undefined), auto);
+  });
+
+  it("find the player's home region from their time zone", () => {
+    assert.equal(homeFromTimeZone("Europe/London"), "europe");
+    assert.equal(homeFromTimeZone("Asia/Seoul"), "asia");
+    assert.equal(homeFromTimeZone("America/Sao_Paulo"), "americas");
+    assert.equal(homeFromTimeZone("Australia/Sydney"), "oceania");
+    assert.equal(homeFromTimeZone("Pacific/Honolulu"), "americas");
+    assert.equal(homeFromTimeZone("Africa/Lagos"), "africa");
+    assert.equal(homeFromTimeZone("UTC"), null);
+    assert.equal(homeFromTimeZone(undefined), null);
+    assert.equal(withHome("sport=Football", "Asia/Tokyo"), "sport=Football&home=asia");
+    assert.equal(withHome("", "Europe/Paris"), "home=europe");
+    assert.equal(withHome("", "UTC"), "");
+  });
+});
+
 describe("facet filters", () => {
   const messi = { sport: ["Football"], team: ["Barcelona", "Argentina"], country: ["ar"] };
   it("ORs values within a facet and ANDs facets", () => {
@@ -44,13 +78,6 @@ describe("facet filters", () => {
     assert.ok(matchesFilter(messi, { sport: ["Football"], team: ["Argentina"] }));
     assert.ok(!matchesFilter(messi, { sport: ["Football"], country: ["kr"] }));
     assert.ok(matchesFilter(messi, { sport: [] }), "an empty choice doesn't filter");
-  });
-
-  it("makes difficulty relative to the pool", () => {
-    const pool = Array.from({ length: 9 }, (_, i) => ({ id: `c${i}`, rating: 1000 + i * 100 }));
-    assert.deepEqual(byLevel(pool, "easy").map((c) => c.id), ["c0", "c1", "c2"]);
-    assert.deepEqual(byLevel(pool, "hard").map((c) => c.id), ["c4", "c5", "c6", "c7", "c8"]);
-    assert.equal(byLevel(pool, "normal").length, 9);
   });
 
   it("counts each choice holding the other filters", () => {
