@@ -27,7 +27,7 @@ import { measure } from "./lib/photo-metrics.ts";
 const all = process.argv.includes("--all");
 const db = openDb(process.env.GUESS_DB_PATH ?? join("data", "guess.db"));
 const faces = JSON.parse(readFileSync("src/features/whos-that/faces.json", "utf8")) as StoredFace[];
-syncFaces(db, faces);
+syncFaces(db, faces, false, JSON.parse(readFileSync("src/features/guess/views.json", "utf8")));
 
 type Row = { id: string; media: string; status: string; quality: string };
 const rows = db

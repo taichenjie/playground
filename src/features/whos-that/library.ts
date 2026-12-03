@@ -83,12 +83,25 @@ function famePercentilesByCategory(faces: StoredFace[]): number[] {
 
 const continentOf = (iso: string) => countryById(iso)?.continent;
 
-export function syncFaces(db: Db, faces: StoredFace[], force = false): boolean {
+/** The views list's version, worked out once per list. */
+const viewVersions = new WeakMap<object, string>();
+function viewsVersion(views: Record<string, number>) {
+  let v = viewVersions.get(views);
+  if (!v) viewVersions.set(views, (v = String(hash(JSON.stringify(views)))));
+  return v;
+}
+
+/**
+ * `views`: each person's daily English Wikipedia views by Wikidata id
+ * (src/features/guess/views.json), which set their level (see faceTags).
+ */
+export function syncFaces(db: Db, faces: StoredFace[], force = false, views: Record<string, number> = {}): boolean {
   let version = versions.get(faces);
   if (!version) {
     version = String(hash(SYNC_RULES + JSON.stringify(faces) + JSON.stringify(NICKNAMES)));
     versions.set(faces, version);
   }
+  version += `:${viewsVersion(views)}`;
   if (!force && getMeta(db, "people:source") === version) return false;
   const pool = nameCounts(faces.filter((f) => f.status !== "rejected"));
   const pct = famePercentilesByCategory(faces);
@@ -108,7 +121,7 @@ export function syncFaces(db: Db, faces: StoredFace[], force = false): boolean {
         answerId: f.id,
         media: f.image,
         credit: f.credit,
-        ...faceTags(f, continentOf),
+        ...faceTags(f, continentOf, views[f.qid]),
         prior: priorRating(pct[i]),
         // A person's decision overrides the automatic photo checks (src/lib/guess/quality.ts);
         // without one, the checks decide what plays.

@@ -2,7 +2,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { countryById } from "@/features/country/countries";
 import { faceTags, type LevelOverrides } from "@/features/guess/levels";
-import { levelOverrides, storedFaces } from "@/features/guess/server";
+import { levelOverrides, pageViews, storedFaces } from "@/features/guess/server";
 import { isLevel, isReach, withOverride, type PictureLevel, type Reach } from "@/lib/guess/levels";
 
 /*
@@ -24,6 +24,8 @@ export type LevelCheckFace = {
   country?: string;
   image: string;
   fame: number;
+  /** Daily English Wikipedia views, if fetched. */
+  views?: number;
   /** What the automatic rules say. */
   auto: { level: PictureLevel; reach: Reach };
   /** What plays now: the automatic tags, or the hand check. */
@@ -38,13 +40,13 @@ export async function GET() {
   const faces: LevelCheckFace[] = storedFaces()
     .filter((f) => f.status !== "rejected")
     .map((f) => {
-      const auto = faceTags(f, continentOf);
+      const auto = faceTags(f, continentOf, pageViews()[f.qid]);
       const o = overrides[f.id];
-      return { id: f.id, name: f.name, category: f.category, country: f.country, image: f.image, fame: f.fame, auto, ...withOverride(auto, o), checked: !!o?.checked };
+      return { id: f.id, name: f.name, category: f.category, country: f.country, image: f.image, fame: f.fame, views: pageViews()[f.qid], auto, ...withOverride(auto, o), checked: !!o?.checked };
     })
     // Only the Faces the Daily and default play lean on need a hand check: Global ones that start Easy or Medium. Best known first.
     .filter((f) => (f.auto.level !== "hard" && f.auto.reach === "global") || f.checked)
-    .sort((a, b) => b.fame - a.fame || a.name.localeCompare(b.name));
+    .sort((a, b) => (b.views ?? 0) - (a.views ?? 0) || b.fame - a.fame || a.name.localeCompare(b.name));
   return Response.json(faces, { headers: { "Cache-Control": "no-store" } });
 }
 
@@ -68,7 +70,7 @@ export async function POST(request: Request) {
       delete next[u.id];
       continue;
     }
-    const auto = faceTags(f, continentOf);
+    const auto = faceTags(f, continentOf, pageViews()[f.qid]);
     next[u.id] = {
       ...(isLevel(u.level) && u.level !== auto.level ? { level: u.level } : {}),
       ...(isReach(u.reach) && u.reach !== auto.reach ? { reach: u.reach } : {}),

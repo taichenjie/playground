@@ -24,6 +24,7 @@ import { syncObjects, type ObjectPhoto } from "@/features/object/library";
 import allFaces from "@/features/whos-that/faces.json";
 import { clueIdFor, facetsOf, syncFaces, type StoredFace } from "@/features/whos-that/library";
 import allOverrides from "@/features/guess/levels.json";
+import allViews from "@/features/guess/views.json";
 import { faceTags, tagsFor, type LevelOverrides } from "@/features/guess/levels";
 import { countryById } from "@/features/country/countries";
 import { PICTURE_LEVELS, type PictureLevel } from "@/lib/guess/levels";
@@ -142,6 +143,17 @@ export function levelOverrides(): LevelOverrides {
   return levelsCache.overrides;
 }
 
+const VIEWS_FILE = join(process.cwd(), "src", "features", "guess", "views.json");
+let viewsCache: { mtime: number; views: Record<string, number> } | null = null;
+
+/** Daily English Wikipedia views by Wikidata id (`npm run views`), which set people's levels: bundled in production, read from disk while developing. */
+export function pageViews(): Record<string, number> {
+  if (!dev) return allViews as Record<string, number>;
+  const mtime = statSync(VIEWS_FILE).mtimeMs;
+  if (viewsCache?.mtime !== mtime) viewsCache = { mtime, views: JSON.parse(readFileSync(VIEWS_FILE, "utf8")) };
+  return viewsCache.views;
+}
+
 /** A row's facets plus its picture's level and region tag (after any hand check), so filters and pools can use them. */
 function withTags(row: Pick<ClueRow, "answerId" | "level" | "reach">, facets: ClueRow["facets"], overrides: LevelOverrides): ClueRow["facets"] {
   const t = tagsFor(row, overrides);
@@ -152,7 +164,7 @@ function withTags(row: Pick<ClueRow, "answerId" | "level" | "reach">, facets: Cl
 export function libraryDb(): Db {
   g.__guessDb ??= openDb(DB_PATH);
   // Picks up new photos and review decisions whenever the lists change.
-  syncFaces(g.__guessDb, storedFaces());
+  syncFaces(g.__guessDb, storedFaces(), false, pageViews());
   syncCountries(g.__guessDb, countryPhotos());
   syncObjects(g.__guessDb, objectPhotos());
   syncAnimals(g.__guessDb, allAnimals as Animal[], animalPhotos());
@@ -193,7 +205,7 @@ function playable(setup: GuessSetup, niche: string): PlayItem[] {
   const continentOf = (iso: string) => countryById(iso)?.continent;
   return storedFaces()
     .filter((f) => f.status !== "rejected")
-    .map((f) => ({ id: clueIdFor(f.image), answerId: f.id, facets: withTags({ answerId: f.id, ...faceTags(f, continentOf) }, facetsOf(f), overrides), image: f.image, rating: -f.fame }))
+    .map((f) => ({ id: clueIdFor(f.image), answerId: f.id, facets: withTags({ answerId: f.id, ...faceTags(f, continentOf, pageViews()[f.qid]) }, facetsOf(f), overrides), image: f.image, rating: -f.fame }))
     .filter((x) => Object.entries(setup.base).every(([k, v]) => v.some((value) => x.facets[k]?.includes(value))));
 }
 
@@ -306,7 +318,7 @@ function clue(setup: GuessSetup, clueId: string): ClueRow | null {
   // Developing without checked photos: unchecked faces stand in (see playable).
   if (!dev || setup.library !== "people") return null;
   const f = storedFaces().find((x) => clueIdFor(x.image) === clueId);
-  return f ? { clueId, answerId: f.id, name: f.name, aliases: f.aliases, fame: f.fame, rating: 1500, plays: 0, kind: "photo", ...faceTags(f, (iso) => countryById(iso)?.continent), media: f.image, credit: f.credit, facets: facetsOf(f) } : null;
+  return f ? { clueId, answerId: f.id, name: f.name, aliases: f.aliases, fame: f.fame, rating: 1500, plays: 0, kind: "photo", ...faceTags(f, (iso) => countryById(iso)?.continent, pageViews()[f.qid]), media: f.image, credit: f.credit, facets: facetsOf(f) } : null;
 }
 
 /** A clue's answer and credits. A ladder's id brings all its photos, each with its own credit. */

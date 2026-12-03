@@ -2,7 +2,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { clearReports, clueReviews } from "@/lib/guess/db";
 import { SECTION, clueIdFor, syncFaces, type StoredFace } from "@/features/whos-that/library";
-import { libraryDb, storedFaces } from "@/features/guess/server";
+import { libraryDb, pageViews, storedFaces } from "@/features/guess/server";
 
 /*
  * Development-only endpoint behind the /guess/review page. Lists every
@@ -71,6 +71,6 @@ export async function POST(request: Request) {
     if (action === "allow") clearReports(db, clueIdFor(f.image));
   }
   writeFileSync(FILE, `${JSON.stringify(faces, null, 1)}\n`);
-  syncFaces(db, faces);
+  syncFaces(db, faces, false, pageViews());
   return Response.json({ ok: true, updated: updates.size });
 }
