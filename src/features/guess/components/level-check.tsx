@@ -109,7 +109,8 @@ export function LevelCheck() {
         <div className="h-full bg-sports transition-all" style={{ width: `${faces.length ? (done / faces.length) * 100 : 0}%` }} />
       </div>
       <p className="mt-2 text-xs leading-snug text-ink-soft">
-        Could most people name them? <b>→ Easy</b> · <b>↑ Medium</b> · <b>← Hard</b>. Not sure? Skip keeps the automatic level.
+        Optional: levels come from Wikipedia page views. Fix any that look wrong. Could most people name them? <b>→ Easy</b> · <b>↑ Medium</b> ·{" "}
+        <b>← Hard</b>. Not sure? Skip keeps the automatic level.
         {easyLeft > 0 ? ` The ${easyLeft} Easy ones come first: those matter most.` : ""}
       </p>
 

@@ -56,6 +56,19 @@ describe("levels for faces", () => {
     assert.deepEqual(faceTags({ fame: 12, region: "europe" }, continentOf), { level: "hard", reach: "europe" });
     assert.deepEqual(faceTags({ fame: 12, region: "anglo" }, continentOf), { level: "hard", reach: "global" });
   });
+
+  it("uses Wikipedia page views for the level when it has them, so a long-gone figure isn't Easy just for being in many languages", () => {
+    const old = { fame: 200, country: "us", region: "anglo" };
+    assert.equal(faceTags(old, continentOf).level, "easy");
+    assert.deepEqual(faceTags(old, continentOf, 300), { level: "hard", reach: "global" });
+    assert.equal(faceTags({ fame: 30, country: "gb", region: "anglo" }, continentOf, 8000).level, "easy");
+    // Known in many languages: a lower Easy bar, since English views undercount them.
+    assert.equal(faceTags({ fame: 150, country: "jm" }, continentOf, 2900).level, "easy");
+    assert.equal(faceTags({ fame: 60, country: "jm" }, continentOf, 2900).level, "medium");
+    assert.equal(faceTags({ fame: 30, country: "gb", region: "anglo" }, continentOf, 900).level, "medium");
+    // No English article (0 views): fame decides.
+    assert.equal(faceTags(old, continentOf, 0).level, "easy");
+  });
 });
 
 describe("one-name answers at scale", () => {

@@ -58,9 +58,19 @@ the game. People come from two lists:
   country, YouTubers…), ranked by fame (the number of language Wikipedias
   with an article on them).
 
-Both lists get the same level from fame: 100+ language Wikipedias is Easy,
-50+ Medium, the rest Hard. People with fewer than 40 are tagged with their
-home region instead of Global. Unfiltered play (Mix and the Daily Ten) uses
+Both lists get their level from how often their English Wikipedia article
+is read (average daily views over 60 days, from `npm run views`): 5,000+ a day
+is Easy (2,000+ for someone in 100+ language Wikipedias, since English views
+undercount stars known mostly elsewhere), 400+ Medium, the rest Hard. That tracks who is famous now, where the
+number of language Wikipedias overrates historical figures. Without views
+(no English article, or not fetched yet) it falls back to fame: 100+
+language Wikipedias is Easy, 50+ Medium. People in fewer than 40 language
+Wikipedias are tagged with their home region instead of Global.
+
+`npm run views` (a few minutes; run it on the laptop, then commit
+`src/features/guess/views.json`) fetches the views for faces, animals, foods
+and brands, and prints how many faces land on each level so the cut points in
+`src/features/guess/levels.ts` can be tuned. Rerun it every month or two. Unfiltered play (Mix and the Daily Ten) uses
 Easy and Medium only; any filter shows everyone who matches (see Levels and
 regions under Guess engine).
 
@@ -410,11 +420,11 @@ Code lives in `src/lib/guess/`:
 
 **Sections.** A Guess section is a setup in `src/features/guess/setups.ts`: which part of the library it plays, its filters, how a round is spread out (caps such as "at most three singers"), how the photo is revealed, and its wording. Everything else is shared in `src/features/guess/`: the hub at `/guess`, one page per section at `/guess/<slug>` with its Daily Ten (own streak per section) and free play with combinable filters, the play screen, the results page and challenge links. `logic.ts` holds the pure rules (tested in `logic.test.ts`) and `server.ts` the server side behind `/api/guess/*`. Old Who's That? links redirect (see `next.config.ts`).
 
-**Levels and regions.** Every picture in every topic has one level, Easy, Medium or Hard, and one region tag: Global (known around the world) or the region it's mostly known in (Americas, Europe, Asia, Africa, Oceania). The starting rules for every topic are in `src/features/guess/levels.ts`: fame cut points for Faces, Animal, Food and Brand; the photo kind for Country (a flag is the country's own level, a dish one step harder, a street scene two); the order of each category's list for Object. Each picture's tags are stored in the database (`level` and `reach` on `clues`).
+**Levels and regions.** Every picture in every topic has one level, Easy, Medium or Hard, and one region tag: Global (known around the world) or the region it's mostly known in (Americas, Europe, Asia, Africa, Oceania). The starting rules for every topic are in `src/features/guess/levels.ts`: Wikipedia page views for Faces; fame cut points for Animal, Food and Brand; the photo kind for Country (a flag is the country's own level, a dish one step harder, a street scene two); the order of each category's list for Object. Each picture's tags are stored in the database (`level` and `reach` on `clues`).
 
 - **Play.** The difficulty choice is Mix (the default), Easy, Medium or Hard. Easy, Medium and Hard play only that level. Mix plays Easy and Medium until the player picks any filter, which opens every level. With no filter picked, a round also leans to the player's home region (from the browser's time zone, never stored or put in links): Global pictures plus their own region's. Region themes (Korea, Japanese food…) are ordinary filters. A narrowing that would leave fewer than 30 answers is skipped, so small sections still fill their rounds.
 - **Daily.** With no filters and no home region, the Daily Ten is Easy and Medium Global pictures. The site-wide Daily (to come) may use only landmark, flag and map photos from Guess the Country (`DAILY_COUNTRY_KINDS`).
-- **Hand checks.** `src/features/guess/levels.json` (committed) holds hand-checked tags by answer id; they win over the rules. While `npm run dev` runs, http://localhost:3000/guess/review/levels shows the Global Faces that start Easy or Medium, one at a time, best known first, sized for a phone (open it from a phone on the same Wi-Fi at the laptop's local address, port 3000). Swipe right for Easy, up for Medium, left for Hard, or tap the buttons; each answer saves at once. Skip keeps the automatic level (skips are remembered on that device), and Undo takes back the last one.
+- **Hand checks (optional).** `src/features/guess/levels.json` (committed) holds hand-checked tags by answer id; they win over the rules. While `npm run dev` runs, http://localhost:3000/guess/review/levels shows the Global Faces that start Easy or Medium, one at a time, best known first, sized for a phone (open it from a phone on the same Wi-Fi at the laptop's local address, port 3000). Swipe right for Easy, up for Medium, left for Hard, or tap the buttons; each answer saves at once. Skip keeps the automatic level (skips are remembered on that device), and Undo takes back the last one.
 - **Later.** Once there are real plays, how often people get a picture right (its rating, in `rating.ts`) can move it up or down a level.
 
 **Challenge links.** A free-play or challenge result can be sent as a link that carries the filters, the exact clue ids (photo ids, which don't give the answers away) and the sender's score, e.g. `/guess/athlete?sport=Football&vs=id1.id2…&beat=1840`. Nothing is stored on a server.

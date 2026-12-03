@@ -17,9 +17,23 @@ export type { LevelOverride, PictureLevel, Reach, Tags };
 
 /* ---------- Faces ---------- */
 
-/** People: 100+ Wikipedias is Easy (a household name), 50+ Medium. */
+/**
+ * People's level comes from how often their English Wikipedia article is
+ * read: average daily views over the last 60 days (views.json, from
+ * `npm run views`). That tracks who is famous now; the number of language
+ * Wikipedias (fame) overrates historical figures. 5,000+ a day is Easy, and
+ * so is 2,000+ for someone in 100+ language Wikipedias (English views
+ * undercount stars known mostly outside the English-speaking world, like
+ * Usain Bolt or Rafael Nadal). 400+ a day is Medium. Without views (no
+ * English article, or not fetched yet), fame decides: 100+ Wikipedias Easy,
+ * 50+ Medium. Checked 2026-12-03 on the full library: about 490 Easy, 1,700
+ * Medium of 3,365.
+ */
+export const FACE_VIEW_CUTS = { easy: 5000, medium: 400 };
+/** The lower Easy bar for people known in many languages: 2,000+ views a day and 100+ language Wikipedias. */
+export const FACE_WIDE_EASY = { views: 2000, fame: 100 };
 export const FACE_CUTS = { easy: 100, medium: 50 };
-/** People with fewer than this are tagged with their home region instead of Global. */
+/** People in fewer than this many language Wikipedias are tagged with their home region instead of Global (spread, not views, says where someone is known). */
 export const FACE_GLOBAL_FAME = 40;
 
 /** A person's home region: from their country's continent, else from the old region tag. */
@@ -30,8 +44,12 @@ export function faceHome(face: { country?: string | null; region?: string }, con
   return byRegion[face.region ?? ""] ?? "global";
 }
 
-export const faceTags = (face: { fame: number; country?: string | null; region?: string }, continentOf: (iso: string) => string | undefined): Tags => ({
-  level: levelByFame(face.fame, FACE_CUTS),
+export const faceTags = (face: { fame: number; country?: string | null; region?: string }, continentOf: (iso: string) => string | undefined, views?: number): Tags => ({
+  level: !views
+    ? levelByFame(face.fame, FACE_CUTS)
+    : views >= FACE_WIDE_EASY.views && face.fame >= FACE_WIDE_EASY.fame
+      ? "easy"
+      : levelByFame(views, FACE_VIEW_CUTS),
   reach: face.fame >= FACE_GLOBAL_FAME ? "global" : faceHome(face, continentOf),
 });
 

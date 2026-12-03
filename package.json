@@ -27,7 +27,8 @@
     "foods:import": "node scripts/import-foods.ts",
     "foods": "node scripts/build-foods.ts",
     "brands:import": "node scripts/import-brands.ts",
-    "brands": "node scripts/build-brands.ts"
+    "brands": "node scripts/build-brands.ts",
+    "views": "node scripts/fetch-views.ts"
   },
   "dependencies": {
     "motion": "^14.14.0",
