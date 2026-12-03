@@ -98,7 +98,7 @@ describe("photo ladders", () => {
 
   it("times the steps: a new photo every few seconds, scoring less on each", () => {
     assert.equal(clockFor(country), 24);
-    assert.equal(clockFor(SETUPS.athlete), 15);
+    assert.equal(clockFor(SETUPS.faces), 15);
     assert.equal(stepAt(ladder, 0), 1);
     assert.equal(stepAt(ladder, 5.9), 1);
     assert.equal(stepAt(ladder, 6), 2);
@@ -118,7 +118,7 @@ describe("country rooms", () => {
     const clue = { id: "x", image: "i", name: "Peru", tag: "South America", credit: { artist: "", license: "", licenseUrl: "", source: "" }, answerId: "pe", aliases: [] };
     const clues = Array.from({ length: 8 }, (_, i) => ({ ...clue, id: `x${i}` }));
     assert.equal(newRoom("BCDF", "country", "", clues, [], 0, clockFor(country) * 1000).clueMs, 24_000);
-    assert.equal(newRoom("BCDF", "athlete", "", clues, [], 0).clueMs, ROOM.clueMs);
+    assert.equal(newRoom("BCDF", "faces", "", clues, [], 0).clueMs, ROOM.clueMs);
     // A guess at 20s still counts in a 24s room.
     let room = newRoom("BCDF", "country", "", clues, [{ id: "pe", name: "Peru", aliases: [] }], 0, 24_000);
     room = apply(room, { type: "join", name: "A", token: "ta", newId: "a" }, 0).room;
@@ -172,7 +172,7 @@ describe("country levels", () => {
 
   it("says countries, not countrys", () => {
     assert.equal(plural(country), "countries");
-    assert.equal(plural(SETUPS.athlete), "athletes");
+    assert.equal(plural(SETUPS.faces), "faces");
   });
 });
 

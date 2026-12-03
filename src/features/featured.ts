@@ -16,18 +16,11 @@ export type FeaturedGame = {
 
 export const featuredGames: FeaturedGame[] = [
   {
-    title: "Guess the Celebrity",
+    title: "Guess the Face",
     section: "guess",
-    blurb: "Ten famous faces, sharpening as the clock runs. The faster you name them, the more they’re worth.",
+    blurb: "Athletes, celebrities and creators, sharpening as the clock runs. Play today’s ten or mix your own: one club, one K-pop group, one sport.",
     meta: "Daily Ten",
-    href: "/guess/celebrity",
-  },
-  {
-    title: "Guess the Athlete",
-    section: "guess",
-    blurb: "Footballers, NBA stars, drivers and more. Play today’s ten or mix your own sports.",
-    meta: "Daily Ten",
-    href: "/guess/athlete",
+    href: "/guess/faces",
   },
   {
     title: "Word guess",
