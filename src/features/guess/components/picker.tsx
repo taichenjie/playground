@@ -3,7 +3,7 @@
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { ROUND_CHOICES } from "@/lib/guess/scoring";
-import { describe, levelsFor, optionsFor, parseChoice, quickPicksFor, searchOptions, type Choice } from "../logic";
+import { describe, levelsFor, optionsFor, parseChoice, quickPicksFor, searchOptions, themeChips, type Choice } from "../logic";
 import { plural, type GuessSetup } from "../setups";
 import { Chip, FilterRow } from "./chips";
 
@@ -43,8 +43,8 @@ export function ThemedPicker({
   const [shift, setShift] = useState(0);
   const picks = quickPicksFor(setup, day, 4, shift);
   const found = searchOptions(setup, search, counts?.facets);
-  const themed = new Set(themes.map((t) => t.facet));
-  const loose = setup.facets.filter((f) => !themed.has(f.id));
+  const themed = new Set(themes.flatMap((t) => themeChips(t).map((c) => c.facet)));
+  const loose = setup.facets.filter((f) => !themed.has(f.id) && !f.searchOnly);
   const picked = setup.facets.flatMap((f) => (choice.facets[f.id] ?? []).map((v) => ({ facet: f.id, value: v })));
   const labelOf = (facet: string, value: string) => optionsFor(setup, facet, counts?.facets[facet]).find((o) => o.id === value)?.label ?? value;
   const n = (facet: string, value: string) => counts?.facets[facet]?.[value];
@@ -127,20 +127,24 @@ export function ThemedPicker({
       </p>
       <div className="mt-1.5 grid grid-cols-3 gap-2 sm:grid-cols-6">
         {themes.map((t) => {
-          const inIt = (choice.facets[t.facet] ?? []).filter((v) => t.values.includes(v)).length;
+          const chips = themeChips(t);
+          const inIt = chips.filter((c) => (choice.facets[c.facet] ?? []).includes(c.value)).length;
+          // A theme with one value is a switch: it picks that value instead of opening.
+          const only = chips.length === 1 ? chips[0] : null;
+          const dark = only ? inIt > 0 : open === t.id;
           return (
             <button
               key={t.id}
               type="button"
-              onClick={() => setOpen(open === t.id ? null : t.id)}
-              aria-expanded={open === t.id}
-              className={`brut-sm press relative flex flex-col items-center gap-1 rounded-2xl px-2 py-3 ${open === t.id ? "bg-ink text-paper" : "bg-paper"}`}
+              onClick={() => (only ? toggle(only.facet, only.value) : setOpen(open === t.id ? null : t.id))}
+              {...(only ? { "aria-pressed": inIt > 0 } : { "aria-expanded": open === t.id })}
+              className={`brut-sm press relative flex flex-col items-center gap-1 rounded-2xl px-2 py-3 ${dark ? "bg-ink text-paper" : "bg-paper"}`}
             >
               <span className="text-2xl" aria-hidden>
                 {t.icon}
               </span>
               <span className="text-center text-xs leading-tight font-extrabold">{t.label}</span>
-              {inIt > 0 && (
+              {inIt > 0 && !only && (
                 <span className="absolute -top-1.5 -right-1.5 grid size-5 place-items-center rounded-full border-2 border-ink bg-pop font-mono text-[10px] font-bold text-paper">
                   {inIt}
                 </span>
@@ -159,9 +163,9 @@ export function ThemedPicker({
             className="overflow-hidden"
           >
             <div className="mt-2 flex flex-wrap gap-2 rounded-2xl bg-paper-deep p-3">
-              {theme.values.map((v) => (
-                <Chip key={v} on={(choice.facets[theme.facet] ?? []).includes(v)} n={n(theme.facet, v)} onClick={() => toggle(theme.facet, v)}>
-                  {labelOf(theme.facet, v)}
+              {themeChips(theme).map((c) => (
+                <Chip key={`${c.facet}:${c.value}`} on={(choice.facets[c.facet] ?? []).includes(c.value)} n={n(c.facet, c.value)} onClick={() => toggle(c.facet, c.value)}>
+                  {labelOf(c.facet, c.value)}
                 </Chip>
               ))}
             </div>

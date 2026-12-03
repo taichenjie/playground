@@ -1,5 +1,5 @@
 /*
- * The people library behind Guess the Celebrity and Guess the Athlete (it
+ * The people library behind Guess the Face: Athletes, Celebrities and Creators (it
  * began as Who's That?): what a face is, and which one-word names count as
  * an answer. Rounds, filters and the play screen are shared by every Guess
  * section (src/features/guess); answer checking and scoring live in the

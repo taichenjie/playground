@@ -49,7 +49,7 @@ const tick: RoomEvent = { type: "tick" };
 
 /** A room with Ana (host), Ben and Cy, started at T0: the first photo starts at T0 + countdown. */
 function started(count = clues.length, settings?: { photos: number; target: number }) {
-  let room = newRoom("BCDF", "athlete", "Everyone", clues.slice(0, count), names, T0);
+  let room = newRoom("BCDF", "faces", "Everyone", clues.slice(0, count), names, T0);
   const steps: [number, RoomEvent][] = [
     [T0, join("ana", "Ana")],
     [T0, join("ben", "Ben")],
@@ -72,7 +72,7 @@ function win(room: Room, who: string | null, ms = 2000) {
 
 describe("rooms: joining", () => {
   it("makes the first player host and dedupes names", () => {
-    const { room, replies } = run(newRoom("BCDF", "athlete", "Everyone", clues, names, T0), [
+    const { room, replies } = run(newRoom("BCDF", "faces", "Everyone", clues, names, T0), [
       [T0, join("a", "Sam")],
       [T0, join("b", "sam")],
       [T0, join("c", "   ")],
@@ -86,7 +86,7 @@ describe("rooms: joining", () => {
   });
 
   it("caps the room at eight and refuses late joiners", () => {
-    let room = newRoom("BCDF", "athlete", "Everyone", clues, names, T0);
+    let room = newRoom("BCDF", "faces", "Everyone", clues, names, T0);
     for (let i = 0; i < 8; i++) room = apply(room, join(`p${i}`), T0).room;
     const full = apply(room, join("p8"), T0);
     assert.equal(full.room.players.length, 8);
@@ -110,7 +110,7 @@ describe("rooms: joining", () => {
     let { room } = started();
     room = apply(room, { type: "leave", playerId: "ana" }, T0 + 10).room;
     assert.equal(room.hostId, "ben");
-    const lobby = run(newRoom("BCDF", "athlete", "Everyone", clues, names, T0), [
+    const lobby = run(newRoom("BCDF", "faces", "Everyone", clues, names, T0), [
       [T0, join("a")],
       [T0, join("b")],
       [T0, { type: "leave", playerId: "a" }],
@@ -127,18 +127,18 @@ describe("rooms: joining", () => {
 
 describe("rooms: settings and start", () => {
   it("defaults to first to 6 of 10", () => {
-    assert.deepEqual(newRoom("BCDF", "athlete", "", clues, names, T0).settings, { photos: 10, target: 6 });
+    assert.deepEqual(newRoom("BCDF", "faces", "", clues, names, T0).settings, { photos: 10, target: 6 });
   });
 
   it("offers only photo counts the room has clues for, plus spares", () => {
     assert.deepEqual(photoChoices(23), [5, 10, 15, 20]);
     assert.deepEqual(photoChoices(13), [5, 10]);
     assert.deepEqual(photoChoices(6), [5]);
-    assert.deepEqual(newRoom("BCDF", "athlete", "", clues.slice(0, 9), names, T0).settings, { photos: 5, target: 3 });
+    assert.deepEqual(newRoom("BCDF", "faces", "", clues.slice(0, 9), names, T0).settings, { photos: 5, target: 3 });
   });
 
   it("lets only the host change settings, and moves the target with the photos", () => {
-    let room = run(newRoom("BCDF", "athlete", "", clues, names, T0), [
+    let room = run(newRoom("BCDF", "faces", "", clues, names, T0), [
       [T0, join("a")],
       [T0, join("b")],
     ]).room;
@@ -152,7 +152,7 @@ describe("rooms: settings and start", () => {
   });
 
   it("needs the host and two players to start", () => {
-    const solo = apply(newRoom("BCDF", "athlete", "", clues, names, T0), join("a"), T0).room;
+    const solo = apply(newRoom("BCDF", "faces", "", clues, names, T0), join("a"), T0).room;
     assert.equal(apply(solo, { type: "start", playerId: "a" }, T0).room.phase, "lobby");
     const two = apply(solo, join("b"), T0).room;
     assert.equal(apply(two, { type: "start", playerId: "b" }, T0).room.phase, "lobby");
@@ -330,7 +330,7 @@ describe("rooms: the clock", () => {
   });
 
   it("closes a room after 30 idle minutes", () => {
-    const room = apply(newRoom("BCDF", "athlete", "", clues, names, T0), join("a"), T0).room;
+    const room = apply(newRoom("BCDF", "faces", "", clues, names, T0), join("a"), T0).room;
     assert.equal(nextWake(room), T0 + ROOM.idleMs);
     assert.equal(apply(room, tick, T0 + ROOM.idleMs - 1).room.phase, "lobby");
     const closed = apply(room, tick, T0 + ROOM.idleMs).room;
