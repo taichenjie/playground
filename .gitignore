@@ -61,3 +61,5 @@ next-env.d.ts
 /public/animals/
 # Guess the Food photos: rebuilt by `npm run foods`, hosted on Cloudflare R2
 /public/foods/
+# Guess the Brand photos and logos: rebuilt by `npm run brands`, hosted on Cloudflare R2
+/public/brands/

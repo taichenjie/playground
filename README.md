@@ -40,6 +40,8 @@ npm run dev      # start the dev server at http://localhost:3000
 | `npm run animals` | Builds the Guess the Animal list and photo set (see below) |
 | `npm run foods:import` | Imports the Guess the Food library from Wikidata (see below) |
 | `npm run foods`     | Builds the Guess the Food photo set (see below)      |
+| `npm run brands:import` | Imports the Guess the Brand list and teams from Wikidata (see below) |
+| `npm run brands`    | Builds the Guess the Brand logos and product photos (see below) |
 
 ## People photos (Guess the Celebrity, Athlete and YouTuber)
 
@@ -214,6 +216,38 @@ Normal and the Daily Ten everyday and well-known food, "Food nerd" everything.
 
 Commons sometimes rate-limits cloud machines; if it does, run it on your own
 computer.
+
+## Brands and logos (Guess the Brand)
+
+Two kinds of clue: a product photo that zooms out in four steps, or a logo
+that's uncovered tile by tile (never stretched, blurred or recoloured). You
+type the brand or team; nicknames count. Six themes (Food & drink, Fashion &
+beauty, Tech & gadgets, Cars & travel, Shops & services, Sports teams) open to
+26 categories, plus region (Japanese, South Korean, American, European,
+Southeast Asian), league and "products only / logos only". Easy plays global
+giants, Normal and the Daily Ten well-known brands, "Brand nerd" everything.
+
+Image rules (cj, 2026-12-02): no alcohol or tobacco brands; logos and crests
+only from Wikimedia Commons, which keeps only logos that are freely licensed
+or too simple to copyright. A club whose crest isn't on Commons (most Premier
+League and La Liga clubs) is left out. Never use photos from brand sites or
+Google, and never AI or hand-drawn copies of logos. Before launch the site
+needs a footer line ("Brand names and logos belong to their owners. Not
+affiliated with or endorsed by any brand.") and a takedown contact.
+
+1. `npm run brands:import` finds every brand in `scripts/brand-catalog.ts` on
+   Wikidata by its English Wikipedia title, plus every team with a Commons
+   logo in the leagues in `src/features/brand/categories.ts`, and writes
+   `src/features/brand/brands.json` (names, categories, region, fame, logo
+   files, pictures). It lists titles it couldn't find; fix them in the catalog.
+2. `npm run brands` (or `-- --first 30`, `-- --category cars,airlines`,
+   `-- --logos-only`, `-- --dry-run`) draws each logo flat on white and takes
+   up to three product photos per brand from its Wikidata picture and Commons
+   category, keeping only freely licensed files whose name names the brand,
+   skipping logos, shops, adverts and buildings by name, and running the photo
+   and "no person as the subject" checks. Files go to `public/brands/` (not
+   committed), details to `src/features/brand/photos.json`.
+3. `npm run faces:upload` copies them to R2 as well.
 
 ## Games
 

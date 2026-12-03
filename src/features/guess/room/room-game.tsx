@@ -9,7 +9,8 @@ import { Toast, useToast } from "@/components/games/toast";
 import { readJSON, writeJSON } from "@/lib/storage";
 import { useHydrated } from "@/lib/use-hydrated";
 import { LadderStrip } from "../components/ladder";
-import { clockFor, focusOrigin, revealFrame, stepAt } from "../logic";
+import { TileCover } from "../components/tile-cover";
+import { clockFor, focusOrigin, pacingFor, revealFrame, stepAt } from "../logic";
 import { clueUrl } from "../media";
 import { SETUPS, plural, type GuessSetup, type GuessSlug } from "../setups";
 import { ROOM, roomHref, type PastPhoto, type PublicPlayer, type Reply, type RoomView } from "./logic";
@@ -413,6 +414,9 @@ function Play({
   const viewIdx = !ladder ? 0 : viewing && viewing.at === (last ? -1 : step) ? viewing.i : last ? 0 : step - 1;
   const shownImage = ladder ? (steps[viewIdx] ?? image) : image;
   const credited = last && ladder && last.steps?.[viewIdx] ? { ...last, credit: last.steps[viewIdx].credit } : last;
+  // A logo (Guess the Brand) sits flat under tiles instead of zooming.
+  const tiles = photo ? photo.tiles : last?.tiles;
+  const pace = pacingFor(setup);
   const countdown = photo && elapsed < 0 ? Math.ceil(-elapsed / 1000) : 0;
   const nameOf = (id: string) => room.players.find((p) => p.id === id)?.name ?? "Someone";
   const solvedByOthers = room.solved.filter((id) => id !== you);
@@ -443,16 +447,17 @@ function Play({
                 alt={last ? plain(last.name) : `Mystery ${setup.clue.noun}`}
                 draggable={false}
                 onLoad={() => setLoaded(true)}
-                className={`size-full object-cover select-none ${ladder || setup.clue.reveal === "zoom" ? "object-center" : "object-top"}`}
+                className={`size-full select-none ${tiles ? "bg-white object-contain p-[12%]" : `object-cover ${ladder || setup.clue.reveal === "zoom" ? "object-center" : "object-top"}`}`}
                 style={{
                   filter: `blur(${frame.blur}px)`,
-                  transform: `scale(${frame.zoom})`,
+                  transform: `scale(${tiles ? 1 : frame.zoom})`,
                   opacity: last || (visible && frame.visible) ? 1 : 0,
                   transformOrigin: setup.clue.reveal === "zoom" ? focusOrigin(photo?.focus) : "50% 28%",
                   transition: last ? "filter 0.4s, transform 0.5s" : "filter 0.12s linear, transform 0.12s linear",
                 }}
               />
             )}
+            {tiles && image && <TileCover id={photo?.image ?? last?.image ?? ""} step={last ? Infinity : pace ? stepAt(pace, seconds) : 1} steps={pace?.steps ?? 4} />}
             {countdown > 0 && (
               <motion.span
                 key={countdown}

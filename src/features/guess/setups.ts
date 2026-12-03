@@ -13,8 +13,9 @@ import { CATEGORIES as ANIMAL_CATEGORIES, REGIONS as ANIMAL_REGIONS, THEMES as A
 import { CATEGORIES, THEMES as OBJECT_THEMES, categoryLabel } from "../object/categories.ts";
 import type { LadderSetup, LevelSetup, RevealKind, ZoomSetup } from "./logic.ts";
 
-export type GuessSlug = "celebrity" | "athlete" | "youtuber" | "country" | "object" | "animal" | "food";
+export type GuessSlug = "celebrity" | "athlete" | "youtuber" | "country" | "object" | "animal" | "food" | "brand";
 import { CUISINES, FOOD_CATEGORIES, PICKER_THEMES, foodTag } from "../food/categories.ts";
+import { BRAND_CATEGORIES, BRAND_REGIONS, LEAGUE_OPTIONS, PICKER_THEMES as BRAND_THEMES, brandTag } from "../brand/categories.ts";
 
 export type FacetOption = { id: string; label: string; note?: string };
 
@@ -507,6 +508,78 @@ export const SETUPS: Record<GuessSlug, GuessSetup> = {
       [0, "Just here for the bread"],
     ],
   },
+  brand: {
+    slug: "brand",
+    name: "Guess the Brand",
+    short: "Brand",
+    blurb: "Snacks, sneakers, cars, apps, airlines and sports teams. A product close-up zooms out, or a logo appears tile by tile: name the brand early for more points.",
+    bg: "bg-music",
+    library: "brands",
+    base: {},
+    facets: [
+      { id: "category", label: "Category", anyLabel: "Every brand", options: BRAND_CATEGORIES.map(({ id, label }) => ({ id, label })) },
+      { id: "region", label: "From", anyLabel: "Anywhere", options: BRAND_REGIONS },
+      { id: "league", label: "League", anyLabel: "Any league", options: LEAGUE_OPTIONS },
+      {
+        id: "clue",
+        label: "Clues",
+        anyLabel: "Products and logos",
+        options: [
+          { id: "product", label: "Products only", note: "Close-ups that zoom out" },
+          { id: "logo", label: "Logos only", note: "Uncovered tile by tile" },
+        ],
+      },
+    ],
+    themes: BRAND_THEMES,
+    quickPicks: [
+      { label: "👟 Sneakers", query: "category=sportswear" },
+      { label: "🍔 Fast food", query: "category=fast-food" },
+      { label: "🇯🇵 Japanese brands", query: "region=japan" },
+      { label: "🇰🇷 Korean brands", query: "region=korea" },
+      { label: "🌏 Southeast Asian brands", query: "region=sea" },
+      { label: "🏀 NBA logos", query: "league=nba" },
+      { label: "⚽ Bundesliga", query: "league=bundesliga" },
+      { label: "⚽ MLS", query: "league=mls" },
+      { label: "🚗 Car badges", query: "category=cars&clue=logo" },
+      { label: "🍫 Sweet tooth", query: "category=snacks" },
+      { label: "✈️ Airlines", query: "category=airlines" },
+      { label: "🎮 Gaming", query: "category=gaming" },
+      { label: "💎 Luxury", query: "category=luxury,watches" },
+      { label: "🇺🇸 American brands", query: "region=america" },
+      { label: "🇪🇺 European brands", query: "region=europe" },
+      { label: "📱 Apps", query: "category=apps" },
+    ],
+    allLabel: "Every brand",
+    caps: [
+      { facet: "theme", max: 4 },
+      { facet: "category", max: 2 },
+    ],
+    levels: [
+      { id: "easy", label: "Easy", note: "Global giants everyone knows", filter: { tier: ["everyday"] } },
+      { id: "normal", label: "Normal", note: "Well-known brands and teams", filter: { tier: ["everyday", "common"] } },
+      { id: "hard", label: "Brand nerd", note: "Everything, regional and niche brands too", filter: {} },
+    ],
+    clue: {
+      kind: "photo",
+      reveal: "zoom",
+      zoom: { from: 4, seconds: 24, steps: 4 },
+      stepLabels: ["First look", "Second look", "Third look", "Full view"],
+      kindFacet: "clue",
+      noun: "brand",
+      prompt: "Which brand?",
+      placeholder: "Type the brand…",
+      rule: "the brand or team name; nicknames like Coke or Man U work · small typos are forgiven",
+    },
+    tag: (f) => brandTag(f.category?.[0], f.league?.[0]),
+    ranks: [
+      [2000, "Brand oracle"],
+      [1500, "Marketing exec"],
+      [1000, "Shopaholic"],
+      [500, "Window shopper"],
+      [1, "Squinting at the label"],
+      [0, "Generic everything"],
+    ],
+  },
 };
 
 export const GUESS_SLUGS = Object.keys(SETUPS) as GuessSlug[];
@@ -518,6 +591,5 @@ export const setupFor = (slug: string): GuessSetup | null => (slug in SETUPS ? S
 
 /** Sections on the way, shown on the hub. */
 export const UPCOMING: { name: string; blurb: string }[] = [
-  { name: "Guess the Brand", blurb: "Name the brand from its product." },
   { name: "Guess the Anime", blurb: "Series and characters." },
 ];

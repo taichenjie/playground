@@ -34,6 +34,7 @@ import { LiveTier, TierBadge } from "./badges";
 import { KIND_LABEL, LadderStrip } from "./ladder";
 import { Menu } from "./menu";
 import { Results } from "./results";
+import { TileCover } from "./tile-cover";
 import { liveStreak, load, storageKey, type Mode, type Result, type Saved } from "./saved";
 
 /*
@@ -569,15 +570,16 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
               src={clueUrl(image)}
               alt={`Mystery ${noun}`}
               draggable={false}
-              className={`size-full object-cover select-none ${ladder || zooming ? "object-center" : "object-top"}`}
+              className={`size-full select-none ${clue.tiles ? "bg-white object-contain p-[12%]" : `object-cover ${ladder || zooming ? "object-center" : "object-top"}`}`}
               style={{
                 filter: `blur(${blur}px)`,
-                transform: `scale(${zoom})`,
+                transform: `scale(${clue.tiles ? 1 : zoom})`,
                 opacity: visible ? 1 : 0,
                 transformOrigin: zooming ? focusOrigin(clue.focus) : "50% 28%",
                 transition: reveal ? "filter 0.4s, transform 0.5s" : "filter 0.12s linear, transform 0.12s linear",
               }}
             />
+            {clue.tiles && <TileCover id={clue.id} step={reveal ? Infinity : step} steps={pace?.steps ?? 4} />}
             {!reveal && (
               <svg viewBox="0 0 40 40" className="absolute top-3 right-3 size-16">
                 <circle cx="20" cy="20" r="17" fill="rgba(20,20,20,0.7)" />
