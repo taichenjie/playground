@@ -1,5 +1,5 @@
 /**
- * Guess the Song puzzles. Clues are facts written for PLAYGROUND in our own
+ * Guess the Song puzzles. Clues are facts written for Pixiq in our own
  * words — no lyrics, audio or artwork, so no media licensing is needed.
  *
  * ⚠ Facts were drafted with AI assistance and must be checked by a person

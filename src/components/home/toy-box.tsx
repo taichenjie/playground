@@ -87,7 +87,7 @@ function DieFace({ face }: { face: number }) {
 }
 
 /* ----- The box ----- */
-const TILE_LETTERS = "PLAYGROUND";
+const TILE_LETTERS = "PIXIQ";
 
 export function ToyBox() {
   const bounds = useRef<HTMLDivElement>(null);

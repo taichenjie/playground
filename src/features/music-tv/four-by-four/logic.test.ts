@@ -46,10 +46,10 @@ describe("guessing", () => {
 
 describe("share & stats", () => {
   it("shares colour rows without names", () => {
-    const text = shareText("PLAYGROUND", 2, p, {
+    const text = shareText("Pixiq", 2, p, {
       guesses: [["Friends", "Seinfeld", "Frasier", "Adele"], [...p.groups[0].items]],
     });
-    assert.equal(text, "PLAYGROUND Four by Four #2 — not today\n\n🟨🟨🟨🟦\n🟨🟨🟨🟨");
+    assert.equal(text, "Pixiq Four by Four #2 — not today\n\n🟨🟨🟨🟦\n🟨🟨🟨🟨");
     assert.ok(!text.includes("Friends"));
   });
 

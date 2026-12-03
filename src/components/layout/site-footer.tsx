@@ -19,7 +19,7 @@ export function SiteFooter() {
           aria-label={siteConfig.name}
           className="flex w-full justify-between overflow-hidden pb-2 font-display text-[clamp(2.6rem,12.5vw,10.5rem)] leading-[0.9] select-none"
         >
-          {siteConfig.name.split("").map((ch, i) => (
+          {siteConfig.name.toUpperCase().split("").map((ch, i) => (
             <span
               key={i}
               aria-hidden
