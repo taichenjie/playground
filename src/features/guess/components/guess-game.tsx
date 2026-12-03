@@ -24,6 +24,7 @@ import {
   parseChoice,
   revealFrame,
   stepAt,
+  type AnswerMode,
   type Challenge,
   type Hidden,
   type Revealed,
@@ -36,7 +37,7 @@ import { KIND_LABEL, LadderStrip } from "./ladder";
 import { Menu } from "./menu";
 import { Results } from "./results";
 import { TileCover } from "./tile-cover";
-import { liveStreak, load, storageKey, type Mode, type Result, type Saved } from "./saved";
+import { liveStreak, load, loadAnswerMode, saveAnswerMode, storageKey, type Mode, type Result, type Saved } from "./saved";
 
 /*
  * The play screen every Guess section shares. A round is a fixed list of
@@ -51,7 +52,7 @@ const post = async <T,>(url: string, body: unknown): Promise<T> => {
   if (!res.ok) throw new Error(data.error ?? "Something went wrong");
   return data as T;
 };
-type ClueRequest = { id: string; action: "guess" | "hint" | "reveal" | "report"; guess?: string; seconds?: number; hint?: boolean; missed?: boolean; step?: number };
+type ClueRequest = { id: string; action: "guess" | "hint" | "reveal" | "report"; guess?: string; seconds?: number; hint?: boolean; missed?: boolean; step?: number; pick?: boolean };
 /** How a clue went, sent with guesses and misses so the server can learn each photo's difficulty. `step`: a ladder's photo on screen. */
 type PlayInfo = { seconds: number; hint: boolean; step?: number };
 type GuessResult = { correct: boolean; forgiven: boolean; clue?: Revealed };
@@ -110,6 +111,13 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
     const ch = parseChallenge(params);
     return ch ? { ...ch, query: choiceQuery(setup, parseChoice(setup, params)) } : null;
   });
+  /** How the player likes to answer free play (remembered for every section). */
+  const [answerPref, setAnswerPref] = useState<AnswerMode>(loadAnswerMode);
+  /** How this round is answered: the Daily is always typed, a challenge as its host picked. */
+  const [answerMode, setAnswerMode] = useState<AnswerMode>("typed");
+  const picking = answerMode === "pick";
+  /** In a pick round, the name tapped for this clue. */
+  const [picked, setPicked] = useState<string | null>(null);
   const savedRef = useRef(saved);
   const persist = (next: Saved) => {
     savedRef.current = next;
@@ -142,7 +150,7 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
   /** Bumped whenever a clue ends, so a slow answer check for an old clue is ignored. */
   const turn = useRef(0);
 
-  const clueApi = <T,>(body: ClueRequest, query = roundQuery) => post<T>("/api/guess/clue", { section: slug, query, ...body });
+  const clueApi = <T,>(body: ClueRequest, query = roundQuery) => post<T>("/api/guess/clue", { section: slug, query, ...(picking ? { pick: true } : {}), ...body });
 
   const clue = clues[index];
   const elapsed = phase === "playing" ? (now - startedAt) / 1000 : 0;
@@ -162,6 +170,7 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
     setIndex(i);
     setGuess("");
     setGuesses(0);
+    setPicked(null);
     setHint(null);
     setViewing(null);
     setChecking(false);
@@ -201,6 +210,7 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
       // A name that hasn't come back yet is filled in when it does.
       clues: cs.map((c, i) => rev[i] ?? placeholder(c)),
       beat: m === "challenge" ? (challenge?.score ?? null) : undefined,
+      ...(m !== "daily" && picking ? { answer: "pick" as const } : {}),
     };
     const score = scoreOf(ans);
     const seen = (s: Saved) => [...s.seen, ...cs.map((c) => c.id)].slice(-150);
@@ -215,8 +225,10 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
     if (ans.filter((a) => a.correct).length >= 8) burst({ x: window.innerWidth / 2, y: window.innerHeight / 3, count: 70 });
   };
 
-  const startRound = (m: Mode, cs: Hidden[], query: string) => {
+  const startRound = (m: Mode, cs: Hidden[], query: string, answer: AnswerMode = "typed") => {
     setMode(m);
+    // A pick round needs every clue's names; without them it falls back to typing.
+    setAnswerMode(answer === "pick" && cs.every((c) => (c.options?.length ?? 0) >= 2) ? "pick" : "typed");
     setRoundQuery(query);
     setClues(cs);
     setAnswers([]);
@@ -229,6 +241,7 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
     const live = savedRef.current.live;
     if (live && live.day === puzzle) {
       setMode("daily");
+      setAnswerMode("typed");
       setRoundQuery("");
       // Resume. A clue that was on screen when they left counts as missed.
       let ans = live.answers;
@@ -260,9 +273,15 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
     const query = savedRef.current.prefs;
     setPhase("loading");
     try {
-      const data = await post<{ clues: Hidden[] }>("/api/guess/round", { section: slug, mode: "free", query: withHome(query, browserTimeZone()), seen: savedRef.current.seen });
+      const data = await post<{ clues: Hidden[] }>("/api/guess/round", {
+        section: slug,
+        mode: "free",
+        query: withHome(query, browserTimeZone()),
+        seen: savedRef.current.seen,
+        answer: answerPref,
+      });
       if (data.clues.length < 3) throw new Error("Not enough photos for these filters");
-      startRound("free", data.clues, query);
+      startRound("free", data.clues, query, answerPref);
     } catch (e) {
       show((e as Error).message, 2500);
       setPhase("menu");
@@ -273,10 +292,10 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
     if (!challenge) return;
     setPhase("loading");
     try {
-      const query = `${challenge.query}${challenge.query ? "&" : ""}vs=${challenge.ids.join(".")}`;
+      const query = `${challenge.query}${challenge.query ? "&" : ""}vs=${challenge.ids.join(".")}${challenge.answer === "pick" ? "&ans=pick" : ""}`;
       const data = await post<{ clues: Hidden[] }>("/api/guess/round", { section: slug, mode: "challenge", query });
       if (data.clues.length < 3) throw new Error("Those photos aren’t in play any more");
-      startRound("challenge", data.clues, challenge.query);
+      startRound("challenge", data.clues, challenge.query, challenge.answer);
     } catch (e) {
       show((e as Error).message, 2500);
       setPhase("menu");
@@ -352,6 +371,26 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
     }
   };
 
+  /** A pick round: one tap. The wrong name ends the clue as a miss. */
+  const pick = async (name: string) => {
+    if (phase !== "playing" || !clue || checking) return;
+    const myTurn = turn.current;
+    setChecking(true);
+    setPicked(name);
+    try {
+      const r = await clueApi<GuessResult>({ id: clue.id, action: "guess", guess: name, seconds: Math.min(SECONDS, elapsed), hint: false, ...(pace ? { step } : {}) });
+      if (turn.current !== myTurn) return; // the clock ran out meanwhile
+      if (r.correct) return finishClue(true, { typed: name, clue: r.clue });
+      setShake((s) => s + 1);
+      finishClue(false, { used: 1, typed: name });
+    } catch {
+      setPicked(null);
+      show("Couldn’t check that, try again", 1500);
+    } finally {
+      if (turn.current === myTurn) setChecking(false);
+    }
+  };
+
   const askHint = async (free = false) => {
     if (!clue || hint) return;
     setHint({ label: "…", initials: "", free });
@@ -423,6 +462,12 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
       e.preventDefault();
       next();
     }
+    // A pick round: keys 1 to 4 pick the names in order.
+    const n = Number(e.key);
+    if (phase === "playing" && picking && clue?.options && n >= 1 && n <= clue.options.length && !e.repeat && !e.metaKey && !e.ctrlKey) {
+      e.preventDefault();
+      pick(clue.options[n - 1]);
+    }
   });
   useEffect(() => {
     const h = (e: KeyboardEvent) => onKey(e);
@@ -472,6 +517,11 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
         }}
         onFree={startFree}
         onRoom={startRoom}
+        answer={answerPref}
+        setAnswer={(a) => {
+          setAnswerPref(a);
+          saveAnswerMode(a);
+        }}
         setPrefs={(prefs) => update((s) => ({ ...s, prefs }))}
         toast={toast}
       />
@@ -496,7 +546,7 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
   const badge =
     mode === "daily"
       ? `Daily #${puzzle}`
-      : `${mode === "challenge" ? "Challenge" : "Free play"} · ${describe(setup, parseChoice(setup, new URLSearchParams(roundQuery)))}`;
+      : `${mode === "challenge" ? "Challenge" : "Free play"} · ${describe(setup, parseChoice(setup, new URLSearchParams(roundQuery)))}${picking ? " · pick from 4" : ""}`;
 
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 pt-4 pb-8 sm:px-6">
@@ -664,37 +714,44 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
             <>
               <h2 className="wide text-3xl leading-none font-black uppercase">{setup.clue.prompt}</h2>
               <LiveTier tier={tier} tiers={tiersFor(!!pace, setup.clue.stepLabels)} hint={paidHint} />
-              <input
-                ref={inputRef}
-                value={guess}
-                onChange={(e) => setGuess(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    // Keep this Enter from also reaching the window listener and skipping the reveal.
-                    e.stopPropagation();
-                    submit();
-                  }
-                }}
-                placeholder={setup.clue.placeholder}
-                autoComplete="off"
-                autoCorrect="off"
-                autoCapitalize="off"
-                spellCheck={false}
-                maxLength={80}
-                aria-label="Your answer"
-                className="brut w-full rounded-2xl bg-paper px-4 py-3 text-lg font-bold outline-none focus:bg-white"
-              />
+              {picking && clue.options ? (
+                <PickButtons options={clue.options} picked={picked} disabled={checking} onPick={pick} />
+              ) : (
+                <input
+                  ref={inputRef}
+                  value={guess}
+                  onChange={(e) => setGuess(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      // Keep this Enter from also reaching the window listener and skipping the reveal.
+                      e.stopPropagation();
+                      submit();
+                    }
+                  }}
+                  placeholder={setup.clue.placeholder}
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="off"
+                  spellCheck={false}
+                  maxLength={80}
+                  aria-label="Your answer"
+                  className="brut w-full rounded-2xl bg-paper px-4 py-3 text-lg font-bold outline-none focus:bg-white"
+                />
+              )}
               <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={submit}
-                  disabled={checking}
-                  className="brut-sm press rounded-full bg-pop px-5 py-2 font-extrabold text-paper disabled:opacity-60"
-                >
-                  {checking ? "Checking…" : "Guess ↵"}
-                </button>
-                {setup.clue.hint?.button !== false && (
+                {!picking && (
+                  <button
+                    type="button"
+                    onClick={submit}
+                    disabled={checking}
+                    className="brut-sm press rounded-full bg-pop px-5 py-2 font-extrabold text-paper disabled:opacity-60"
+                  >
+                    {checking ? "Checking…" : "Guess ↵"}
+                  </button>
+                )}
+                {/* A hint's initials would give a pick away. */}
+                {!picking && setup.clue.hint?.button !== false && (
                   <button
                     type="button"
                     onClick={() => askHint()}
@@ -714,7 +771,7 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
                 </button>
               </div>
               <p className="font-mono text-[11px] text-ink-soft">
-                {MAX_GUESSES - guesses} guess{MAX_GUESSES - guesses === 1 ? "" : "es"} left · {setup.clue.rule}
+                {picking ? "One pick · keys 1 to 4 work too" : `${MAX_GUESSES - guesses} guess${MAX_GUESSES - guesses === 1 ? "" : "es"} left`} · {setup.clue.rule}
               </p>
             </>
           ) : (
@@ -727,6 +784,9 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
                     ? `That was ${plain(shown.name)}.`
                     : "…"}
               </p>
+              {picking && clue.options && (
+                <PickButtons options={clue.options} picked={picked} answer={shown ? plain(shown.name) : undefined} disabled onPick={() => {}} />
+              )}
               {lastAnswer?.forgiven && shown && (
                 <p className="w-fit rounded-xl border-2 border-dashed border-ink bg-paper px-3 py-1.5 font-mono text-xs font-bold">
                   “{lastAnswer.typed}” → {plain(shown.name)} · typo forgiven
@@ -739,6 +799,49 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+/** A pick round's four names. Once the clue ends, the answer turns green and a wrong pick red. */
+function PickButtons({
+  options,
+  picked,
+  answer,
+  disabled,
+  onPick,
+}: {
+  options: string[];
+  picked: string | null;
+  /** The answer, once the clue has ended. */
+  answer?: string;
+  disabled?: boolean;
+  onPick: (name: string) => void;
+}) {
+  return (
+    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+      {options.map((name, i) => {
+        const right = answer !== undefined && name === answer;
+        const wrong = answer !== undefined && name === picked && !right;
+        const waiting = answer === undefined && name === picked;
+        const faded = answer !== undefined && !right && !wrong;
+        return (
+          <button
+            key={name}
+            type="button"
+            disabled={disabled}
+            onClick={() => onPick(name)}
+            className={`brut-sm press flex items-center gap-2 rounded-2xl px-4 py-3 text-left font-extrabold disabled:cursor-default ${
+              right ? "bg-sports" : wrong ? "bg-casino text-paper" : waiting ? "bg-daily" : "bg-paper"
+            } ${faded ? "opacity-50" : ""}`}
+          >
+            <span className="font-mono text-[11px] opacity-60">{i + 1}</span>
+            <span className="min-w-0 flex-1 leading-tight">{name}</span>
+            {right && <span aria-label="the answer">✓</span>}
+            {wrong && <span aria-label="your pick">✕</span>}
+          </button>
+        );
+      })}
     </div>
   );
 }

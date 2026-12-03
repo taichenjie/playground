@@ -6,7 +6,7 @@ import { GameHeader } from "@/components/games/game-header";
 import { Toast, type ToastState } from "@/components/games/toast";
 import { ROUND, ROUND_CHOICES, scoreOf } from "@/lib/guess/scoring";
 import { browserTimeZone, withHome } from "@/lib/guess/levels";
-import { choiceQuery, clockFor, describe, levelsFor, optionsFor, parseChoice, type Challenge, type Choice } from "../logic";
+import { choiceQuery, clockFor, describe, levelsFor, optionsFor, parseChoice, type AnswerMode, type Challenge, type Choice } from "../logic";
 import { MIN_CLUES } from "../room/logic";
 import { plural, type GuessSetup } from "../setups";
 import { Chip, FilterRow } from "./chips";
@@ -27,6 +27,8 @@ export function Menu({
   onFree,
   onRoom,
   setPrefs,
+  answer,
+  setAnswer,
   toast,
 }: {
   setup: GuessSetup;
@@ -40,6 +42,9 @@ export function Menu({
   /** Hosts a live room with these filters. */
   onRoom: () => void;
   setPrefs: (query: string) => void;
+  /** How free play is answered: typed, or picked from four names. */
+  answer: AnswerMode;
+  setAnswer: (answer: AnswerMode) => void;
   toast: ToastState;
 }) {
   const choice = parseChoice(setup, new URLSearchParams(saved.prefs));
@@ -81,7 +86,8 @@ export function Menu({
       {challenge && challengeChoice && (
         <section className="brut rounded-[28px] bg-daily p-6 sm:p-8">
           <p className="font-mono text-xs font-bold">
-            Challenge · {challenge.ids.length} {plural(setup)} · {describe(setup, challengeChoice)}
+            Challenge · {challenge.ids.length} {plural(setup)} · {describe(setup, challengeChoice)} ·{" "}
+            {challenge.answer === "pick" ? "pick from 4" : "type the answers"}
           </p>
           <h2 className="wide mt-2 text-3xl font-black uppercase sm:text-4xl">
             {challenge.score !== null ? `Beat ${challenge.score} points` : "You’ve been challenged"}
@@ -144,6 +150,15 @@ export function Menu({
             {saved.free.rounds > 0 && ` · ${saved.free.rounds} played · best ${saved.free.best}`}
           </p>
         </div>
+
+        <FilterRow label="Answers" hint={answer === "pick" ? "tap one of four names" : "type the name in full"}>
+          <Chip on={answer === "typed"} title="Type the answer; small typos are forgiven" onClick={() => setAnswer("typed")}>
+            ⌨ Type it
+          </Chip>
+          <Chip on={answer === "pick"} title="Pick the answer from four names" onClick={() => setAnswer("pick")}>
+            👆 Pick from 4
+          </Chip>
+        </FilterRow>
 
         {setup.themes ? (
           <ThemedPicker

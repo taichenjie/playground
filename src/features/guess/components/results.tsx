@@ -1,16 +1,21 @@
 "use client";
 
+import { useState } from "react";
 import { CountUp } from "@/components/motion/count-up";
 import { GameHeader } from "@/components/games/game-header";
 import { Toast, shareResult, useToast } from "@/components/games/toast";
 import { MISSED, ROUND, maxScore, pointsFor, rankFor, summarize, tiersFor, tile } from "@/lib/guess/scoring";
-import { MAX_GUESSES, challengeQuery, clockFor, describe, pacingFor, parseChoice } from "../logic";
+import { MAX_GUESSES, challengeQuery, clockFor, describe, pacingFor, parseChoice, type AnswerMode } from "../logic";
 import { clueUrl } from "../media";
 import type { GuessSetup } from "../setups";
 import { TierBadge } from "./badges";
 import type { Result } from "./saved";
 
 const plain = (name: string) => name.replace(/\s*\(.*\)$/, "");
+const FRIEND_ANSWERS: [AnswerMode, string][] = [
+  ["typed", "⌨ Type answers"],
+  ["pick", "👆 Pick from 4"],
+];
 
 /** The results page after a round: score, stats, sharing, a challenge link and every clue with its answer. */
 export function Results({
@@ -33,10 +38,16 @@ export function Results({
   // Titles are set for a round of ten; a 5 or 20 is scaled to match.
   const rank = rankFor(Math.round((sum.score * ROUND) / Math.max(1, result.clues.length)), setup.ranks);
   const choice = parseChoice(setup, new URLSearchParams(result.query));
-  const what = result.mode === "daily" ? `Daily #${puzzle}` : `${result.mode === "challenge" ? "Challenge" : "Free play"} · ${describe(setup, choice)}`;
+  const picked = result.answer === "pick";
+  const what =
+    result.mode === "daily"
+      ? `Daily #${puzzle}`
+      : `${result.mode === "challenge" ? "Challenge" : "Free play"} · ${describe(setup, choice)}${picked ? " · pick from 4" : ""}`;
+  /** How the friend answers a challenge: the host picks, starting from how they played. */
+  const [friendAnswer, setFriendAnswer] = useState<AnswerMode>(result.answer ?? "typed");
   const origin = typeof window === "undefined" ? "" : window.location.origin;
   const sectionUrl = `${origin}/guess/${setup.slug}`;
-  const challengeUrl = `${sectionUrl}?${challengeQuery(setup, choice, { ids: result.clues.map((c) => c.id), score: sum.score })}`;
+  const challengeUrl = `${sectionUrl}?${challengeQuery(setup, choice, { ids: result.clues.map((c) => c.id), score: sum.score, answer: friendAnswer })}`;
 
   const share = async () => {
     const link = result.mode === "daily" ? sectionUrl : challengeUrl;
@@ -137,7 +148,23 @@ export function Results({
           </button>
         </div>
         {result.mode !== "daily" && (
-          <p className="mt-3 font-mono text-[11px] font-bold">The challenge link holds this exact set, so a friend plays the same {result.clues.length}.</p>
+          <>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <span className="font-mono text-[11px] font-bold">Your friend will:</span>
+              {FRIEND_ANSWERS.map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={friendAnswer === id}
+                  onClick={() => setFriendAnswer(id)}
+                  className={`brut-sm press rounded-full px-3 py-1 text-xs font-extrabold ${friendAnswer === id ? "bg-ink text-paper" : "bg-paper"}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <p className="mt-2 font-mono text-[11px] font-bold">The challenge link holds this exact set, so a friend plays the same {result.clues.length}.</p>
+          </>
         )}
       </section>
 
@@ -167,14 +194,16 @@ export function Results({
                           : `${a.seconds.toFixed(1)}s`
                         : a.seconds >= clock
                           ? "time ran out"
-                          : a.guesses >= MAX_GUESSES
-                            ? `${MAX_GUESSES} wrong guesses`
-                            : "skipped"}
-                      {a.correct && a.guesses > 1 ? ` · guess ${a.guesses}` : ""}
+                          : picked && a.typed
+                            ? `picked ${a.typed}`
+                            : a.guesses >= MAX_GUESSES
+                              ? `${MAX_GUESSES} wrong guesses`
+                              : "skipped"}
+                      {a.correct && a.guesses > 1 && !picked ? ` · guess ${a.guesses}` : ""}
                       {a.hint ? " · hint" : ""}
                     </span>
                   </div>
-                  {a.typed && a.correct && (
+                  {a.typed && a.correct && !picked && (
                     <p className="truncate font-mono text-[10px] text-ink-soft">
                       You typed “{a.typed}”{a.forgiven ? " · typo forgiven" : ""}
                     </p>

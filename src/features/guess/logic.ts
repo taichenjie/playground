@@ -31,7 +31,7 @@ export type Credit = { artist: string; license: string; licenseUrl: string; sour
  * lists its photos in order, hardest first; `image` is the first of them.
  */
 /** `tiles`: a logo, shown flat under tiles that lift step by step (Guess the Brand) instead of zooming. */
-export type Hidden = { id: string; image: string; steps?: string[]; focus?: Focus; tiles?: true };
+export type Hidden = { id: string; image: string; steps?: string[]; focus?: Focus; tiles?: true; options?: string[] };
 /**
  * Where a zoom reveal starts, as fractions of the photo's width and height
  * from the top left: [0.5, 0.5] is the centre. Shows nothing about the answer.
@@ -298,7 +298,7 @@ export const themeOf = (setup: GuessSetup, facet: string, value: string) => setu
  * clues (photo ids, which don't give the answers away) and the sender's
  * score. Nothing is stored on a server.
  */
-export type Challenge = { ids: string[]; score: number | null };
+export type Challenge = { ids: string[]; score: number | null; answer?: AnswerMode };
 
 /** A clue id: a photo's id, or a ladder's photo ids joined by "_" (see ladderId). */
 const CLUE_ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -307,6 +307,7 @@ export function challengeQuery(setup: GuessSetup, c: Choice, ch: Challenge): str
   const q = new URLSearchParams(choiceQuery(setup, c));
   q.set("vs", ch.ids.join("."));
   if (ch.score !== null) q.set("beat", String(ch.score));
+  if (ch.answer === "pick") q.set("ans", "pick");
   return q.toString();
 }
 
@@ -316,7 +317,59 @@ export function parseChallenge(q: URLSearchParams): Challenge | null {
   const ids = [...new Set(raw.split("."))].filter((id) => CLUE_ID.test(id)).slice(0, Math.max(...ROUND_CHOICES));
   if (!ids.length) return null;
   const beat = Number(q.get("beat"));
-  return { ids, score: q.has("beat") && Number.isInteger(beat) && beat >= 0 && beat <= 100_000 ? beat : null };
+  return { ids, score: q.has("beat") && Number.isInteger(beat) && beat >= 0 && beat <= 100_000 ? beat : null, answer: parseAnswerMode(q.get("ans")) };
+}
+
+/* ---------- Answer modes ---------- */
+
+/**
+ * How a solo round or a challenge is answered: typed in full, or picked from
+ * four names. The Daily and live rooms are always typed.
+ */
+export type AnswerMode = "typed" | "pick";
+
+/** Names shown in a pick round: the answer and three lookalikes. */
+export const PICK_OPTIONS = 4;
+
+export const parseAnswerMode = (v: unknown): AnswerMode => (v === "pick" ? "pick" : "typed");
+
+/** A possible answer for a pick round: an answer's name with what makes a decoy look alike. */
+export type PickCandidate = { answerId: string; name: string; tag: string; gender?: string; level?: string; rating: number };
+
+/**
+ * The four names for one clue: its answer plus three decoys that look like
+ * it, ranked by same gender (people), same tag (sport, continent, food
+ * type…), same level and a close difficulty, with a little seeded jitter.
+ * The same clue in the same mix always gets the same four, in the same
+ * order (a challenge's friend sees what the sender saw). Names are shown
+ * without "(footballer)"-style notes.
+ */
+export function pickOptions(answer: PickCandidate, candidates: PickCandidate[], seed: string): string[] {
+  const shown = (n: string) => n.replace(/\s*\(.*\)$/, "");
+  const key = (n: string) => shown(n).toLowerCase();
+  const taken = new Set([key(answer.name)]);
+  const close = (c: PickCandidate) =>
+    (answer.gender && c.gender === answer.gender ? 8 : 0) + (c.tag === answer.tag ? 4 : 0) + (c.level === answer.level ? 1 : 0) - Math.abs(c.rating - answer.rating) / 400;
+  const rand = mulberry32(hash(`pick:${seed}`));
+  // A little seeded jitter, so the same lookalikes don't always come up together.
+  const ranked = candidates
+    .filter((c) => c.answerId !== answer.answerId)
+    .sort((a, b) => a.answerId.localeCompare(b.answerId))
+    .map((c) => ({ c, score: close(c) + rand() * 1.5 }))
+    .sort((a, b) => b.score - a.score);
+  const near: PickCandidate[] = [];
+  for (const { c } of ranked) {
+    if (near.length >= PICK_OPTIONS - 1) break;
+    if (taken.has(key(c.name))) continue;
+    taken.add(key(c.name));
+    near.push(c);
+  }
+  const out = [answer, ...near].map((c) => shown(c.name));
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
 }
 
 /* ---------- Photo ladders (Guess the Country) ---------- */

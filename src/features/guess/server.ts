@@ -40,9 +40,12 @@ import {
   menuCounts,
   nicheKey,
   parseChoice,
+  pickOptions,
   pickRound,
   poolFor,
+  type AnswerMode,
   type Challenge,
+  type PickCandidate,
   type Choice,
   type Focus,
   type Hidden,
@@ -262,11 +265,13 @@ export function dailyClues(setup: GuessSetup, day: number): Hidden[] {
 const RECENT_LADDERS = 30;
 
 /** A fresh free-play round, avoiding clues (or, for a ladder, photos and recent answers) the player has seen where possible. */
-export function freeRound(setup: GuessSetup, choice: Choice, seen: string[]) {
+export function freeRound(setup: GuessSetup, choice: Choice, seen: string[], answer: AnswerMode = "typed") {
   const ladder = setup.clue.ladder;
   if (!ladder) {
-    const pool = poolFor(playable(setup, nicheKey(setup, choice)), setup, choice);
-    return { clues: pickRound(pool, setup, choice, Math.random, new Set(seen), choice.count).map(hide), pool: pool.length };
+    const items = playable(setup, nicheKey(setup, choice));
+    const pool = poolFor(items, setup, choice);
+    const clues = pickRound(pool, setup, choice, Math.random, new Set(seen), choice.count).map(hide);
+    return { clues: answer === "pick" ? withOptions(setup, clues, items, choice) : clues, pool: pool.length };
   }
   const items = ladderPlayable(setup, ladder, nicheKey(setup, choice));
   const pool = poolFor(items, setup, choice);
@@ -274,14 +279,54 @@ export function freeRound(setup: GuessSetup, choice: Choice, seen: string[]) {
   const recent = new Set(seen.slice(-RECENT_LADDERS).flatMap((id) => ladderPhotoIds(id).flatMap((p) => answerOf.get(p) ?? [])));
   const seenPhotos = new Set(seen.flatMap(ladderPhotoIds));
   const clues = pickRound(pool, setup, choice, Math.random, recent, choice.count).flatMap((x) => hideLadder(x, ladder, Math.random, seenPhotos) ?? []);
-  return { clues, pool: pool.length };
+  return { clues: answer === "pick" ? withOptions(setup, clues, items, choice) : clues, pool: pool.length };
 }
 
-/** The exact clues of a challenge link, in order, leaving out any no longer in play. */
-export function challengeRound(setup: GuessSetup, challenge: Challenge) {
-  if (setup.clue.ladder) return { clues: challenge.ids.flatMap((id) => ladderOf(setup, id)?.hidden ?? []) };
-  const byId = new Map(playable(setup, setup.slug).map((x) => [x.id, x]));
-  return { clues: challenge.ids.flatMap((id) => (byId.has(id) ? [hide(byId.get(id)!)] : [])) };
+/** The exact clues of a challenge link, in order, leaving out any no longer in play. A pick challenge brings each clue's four names. */
+export function challengeRound(setup: GuessSetup, challenge: Challenge, choice: Choice = EVERYONE) {
+  const ladder = setup.clue.ladder;
+  if (ladder) {
+    const clues = challenge.ids.flatMap((id) => ladderOf(setup, id)?.hidden ?? []);
+    return { clues: challenge.answer === "pick" ? withOptions(setup, clues, ladderPlayable(setup, ladder, setup.slug), choice) : clues };
+  }
+  const items = playable(setup, setup.slug);
+  const byId = new Map(items.map((x) => [x.id, x]));
+  const clues = challenge.ids.flatMap((id) => (byId.has(id) ? [hide(byId.get(id)!)] : []));
+  return { clues: challenge.answer === "pick" ? withOptions(setup, clues, items, choice) : clues };
+}
+
+/**
+ * Adds the four names of a pick round to each clue: its answer and three
+ * lookalikes from the same filters (the whole section when the filters
+ * leave too few). Only the filters' facets count, never the player's region,
+ * and ratings only to the nearest hundred, so a challenge's friend gets the
+ * same four names as the sender.
+ */
+function withOptions(setup: GuessSetup, clues: Hidden[], items: Item[], choice: Choice): Hidden[] {
+  const names = new Map(namesIn(db(), setup.library).map((n) => [n.id, n.name]));
+  // Developing with unchecked faces: their names come from the face list.
+  if (dev && setup.library === "people") for (const f of storedFaces()) if (!names.has(f.id)) names.set(f.id, f.name);
+  const candidate = (x: Pick<Item, "answerId" | "facets" | "rating">): PickCandidate | null => {
+    const name = names.get(x.answerId);
+    if (!name) return null;
+    return { answerId: x.answerId, name, tag: setup.tag(x.facets), gender: x.facets.gender?.[0], level: x.facets.level?.[0], rating: Math.round(x.rating / 100) * 100 };
+  };
+  const byAnswer = (xs: Item[]) => {
+    const out = new Map<string, PickCandidate>();
+    for (const x of xs) {
+      const c = out.has(x.answerId) ? null : candidate(x);
+      if (c) out.set(x.answerId, c);
+    }
+    return out;
+  };
+  const all = byAnswer(items);
+  const filtered = byAnswer(matching(items, setup, choice));
+  const pool = [...(filtered.size >= 12 ? filtered : all).values()];
+  return clues.map((h) => {
+    const r = clue(setup, h.id);
+    const answer = r && (all.get(r.answerId) ?? candidate({ answerId: r.answerId, facets: r.facets, rating: r.rating }));
+    return answer ? { ...h, options: pickOptions(answer, pool, h.id) } : h;
+  });
 }
 
 export const options = (setup: GuessSetup, q: URLSearchParams) => {
@@ -335,7 +380,7 @@ function revealed(setup: GuessSetup, r: ClueRow, id = r.clueId): Revealed {
 }
 
 /** `step`: for a ladder, the photo on screen when the clue ended (1 = the first). */
-type PlayInfo = { seconds: number; hint: boolean; niche: string; step?: number };
+type PlayInfo = { seconds: number; hint: boolean; niche: string; step?: number; pick?: boolean };
 
 /**
  * Records how a clue went. For a ladder, every photo shown counts: the
@@ -344,6 +389,8 @@ type PlayInfo = { seconds: number; hint: boolean; niche: string; step?: number }
  * revealing it is. On a miss every photo shown counts as missed.
  */
 function record(setup: GuessSetup, clueId: string, correct: boolean, play: PlayInfo) {
+  // Picking from four is much easier than naming, so it would skew how hard a photo looks.
+  if (play.pick) return;
   const ladder = setup.clue.ladder;
   // A zoom reveal's clock can differ from the usual 15s (a stepped zoom runs its steps' length).
   if (!ladder) return recordPlay(db(), clueId, { correct, seconds: play.seconds, hint: play.hint }, setup.clue.reveal === "zoom" ? clockFor(setup) : SECONDS, play.niche);
