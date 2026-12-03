@@ -27,14 +27,16 @@ import allOverrides from "@/features/guess/levels.json";
 import allViews from "@/features/guess/views.json";
 import { faceTags, tagsFor, type LevelOverrides } from "@/features/guess/levels";
 import { countryById } from "@/features/country/countries";
-import { PICTURE_LEVELS, type PictureLevel } from "@/lib/guess/levels";
+import { PICTURE_LEVELS, type PictureLevel, type Reach } from "@/lib/guess/levels";
 import {
   buildLadder,
   clockFor,
+  EVERYONE,
   dailyRound,
   hash,
   ladderId,
   ladderPhotoIds,
+  matching,
   menuCounts,
   nicheKey,
   parseChoice,
@@ -49,7 +51,7 @@ import {
   type Revealed,
 } from "./logic";
 import { ROOM, type RoomClue } from "./room/logic";
-import type { GuessSetup } from "./setups";
+import { SETUPS, type GuessSetup, type GuessSlug } from "./setups";
 
 /*
  * Every Guess section on the shared engine. The browser only ever gets photo
@@ -409,4 +411,42 @@ export function roomRound(setup: GuessSetup, choice: Choice): { clues: RoomClue[
     return r ? [{ ...revealed(setup, r, id), answerId: r.answerId, aliases: r.aliases }] : [];
   });
   return { clues, names: namesIn(db(), setup.library) };
+}
+
+/* ---------- The Pixiq Daily ---------- */
+
+/** A picture the Daily of 6 can use, from one section: shown whole and sharp (no zoom, no tiles). */
+export type DailyCandidate = { id: string; answerId: string; image: string; level: PictureLevel; reach: Reach; rating: number; logo?: true; section: GuessSlug };
+
+/**
+ * A section's pictures for the Daily: what its unfiltered play allows (grown
+ * animals, no dog breeds…), every level, with each picture's level and
+ * region tag. Guess the Country gives only its photos that stand alone
+ * (`kinds`: a landmark, the flag or the map), one per photo.
+ */
+export function dailyCandidates(slug: GuessSlug, kinds?: string[]): DailyCandidate[] {
+  const setup = SETUPS[slug];
+  const tagged = (x: Pick<Item, "facets">) => ({ level: (x.facets.level?.[0] ?? "medium") as PictureLevel, reach: (x.facets.reach?.[0] ?? "global") as Reach });
+  if (setup.clue.ladder) {
+    const overrides = levelOverrides();
+    const rows = queryClues(db(), setup.library, setup.base).filter((r) => !kinds || kinds.includes(r.kind));
+    return rows.map((r) => ({ id: r.clueId, answerId: r.answerId, image: r.media, rating: r.rating, section: slug, ...tagged({ facets: withTags(r, r.facets, overrides) }) }));
+  }
+  return matching(playable(setup, setup.slug), setup, EVERYONE).map((x) => ({
+    id: x.id,
+    answerId: x.answerId,
+    image: x.image,
+    rating: x.rating,
+    section: slug,
+    ...tagged(x),
+    ...(x.tiles ? { logo: true as const } : {}),
+  }));
+}
+
+/** A Daily picture's answer, for judging and the results: its names, a short tag, its credit, and the names of everyone else in its library. */
+export function dailyAnswer(slug: GuessSlug, clueId: string) {
+  const setup = SETUPS[slug];
+  const r = clue(setup, clueId);
+  if (!r) return null;
+  return { answerId: r.answerId, name: r.name, aliases: r.aliases, tag: setup.tag(r.facets), credit: r.credit as Revealed["credit"], everyone: namesIn(db(), setup.library) };
 }
