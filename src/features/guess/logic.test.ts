@@ -240,6 +240,12 @@ describe("pick-from-four answers", () => {
     }
   });
 
+  it("never mixes genders while enough of the answer's remain", () => {
+    const women = [cand("w1", "Alex Morgan", "Football", 1500, "female"), cand("w2", "Megan Rapinoe", "Football", 1500, "female"), cand("w3", "Sam Kerr", "Football", 1500, "female")];
+    const men = [cand("m1", "Roger Federer", "Tennis", 2400, "male"), cand("m2", "Usain Bolt", "Athletics", 2400, "male"), cand("m3", "LeBron James", "Basketball", 2400, "male")];
+    assert.deepEqual([...pickOptions(answer, [...women, ...men], "x")].sort(), ["LeBron James", "Lionel Messi", "Roger Federer", "Usain Bolt"]);
+  });
+
   it("is the same for the same clue every time, so a challenge matches", () => {
     assert.deepEqual(pickOptions(answer, others, "clue1"), pickOptions(answer, [...others].reverse(), "clue1"));
   });

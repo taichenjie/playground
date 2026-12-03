@@ -151,11 +151,11 @@ export function Menu({
           </p>
         </div>
 
-        <FilterRow label="Answers" hint={answer === "pick" ? "tap one of four names" : "type the name in full"}>
+        <FilterRow label="Answers" hint={answer === "pick" ? "tap one of four names · half points" : "type the name in full · full points"}>
           <Chip on={answer === "typed"} title="Type the answer; small typos are forgiven" onClick={() => setAnswer("typed")}>
             ⌨ Type it
           </Chip>
-          <Chip on={answer === "pick"} title="Pick the answer from four names" onClick={() => setAnswer("pick")}>
+          <Chip on={answer === "pick"} title="Pick the answer from four names, for half points" onClick={() => setAnswer("pick")}>
             👆 Pick from 4
           </Chip>
         </FilterRow>

@@ -357,8 +357,11 @@ export function pickOptions(answer: PickCandidate, candidates: PickCandidate[], 
     .sort((a, b) => a.answerId.localeCompare(b.answerId))
     .map((c) => ({ c, score: close(c) + rand() * 1.5 }))
     .sort((a, b) => b.score - a.score);
+  // Never a decoy of another gender while enough of the same one remain.
+  const sameGender = answer.gender ? ranked.filter(({ c }) => c.gender === answer.gender) : ranked;
+  const usable = new Set(sameGender.map(({ c }) => c.name.toLowerCase())).size >= PICK_OPTIONS - 1 ? sameGender : ranked;
   const near: PickCandidate[] = [];
-  for (const { c } of ranked) {
+  for (const { c } of usable) {
     if (near.length >= PICK_OPTIONS - 1) break;
     if (taken.has(key(c.name))) continue;
     taken.add(key(c.name));

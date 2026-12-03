@@ -7,7 +7,19 @@ import { DatabaseSync } from "node:sqlite";
 import { clearReports, clueReviews, countByFacet, getClue, namesIn, nicheRatings, openDb, queryClues, recordPlay, reportClue, setQuality, upsertAnswer, upsertClue, type Db } from "./db.ts";
 import { facetCounts, matchesFilter } from "./filters.ts";
 import { homeFromTimeZone, levelByFame, shiftLevel, withHome, withOverride } from "./levels.ts";
+import { pointsFor } from "./scoring.ts";
 import { contextualRating, famePercentiles, NICHE_FULL_PLAYS, NICHE_MIN_PLAYS, playScore, priorRating, successChance, updateRating } from "./rating.ts";
+
+describe("points", () => {
+  it("halve for a hint and for an answer picked from four names", () => {
+    const fast = { correct: true, seconds: 1, hint: false, guesses: 1 };
+    const full = pointsFor(fast);
+    assert.ok(full > 0);
+    assert.equal(pointsFor({ ...fast, hint: true }), Math.round(full / 2));
+    assert.equal(pointsFor({ ...fast, picked: true }), Math.round(full / 2));
+    assert.equal(pointsFor({ ...fast, correct: false, picked: true }), 0);
+  });
+});
 
 describe("ratings", () => {
   it("start the best-known answers easiest", () => {

@@ -25,6 +25,7 @@ import allFaces from "@/features/whos-that/faces.json";
 import { clueIdFor, facetsOf, syncFaces, type StoredFace } from "@/features/whos-that/library";
 import allOverrides from "@/features/guess/levels.json";
 import allViews from "@/features/guess/views.json";
+import allGenders from "@/features/guess/genders.json";
 import { faceTags, tagsFor, type LevelOverrides } from "@/features/guess/levels";
 import { countryById } from "@/features/country/countries";
 import { PICTURE_LEVELS, type PictureLevel, type Reach } from "@/lib/guess/levels";
@@ -304,12 +305,22 @@ export function challengeRound(setup: GuessSetup, challenge: Challenge, choice: 
  */
 function withOptions(setup: GuessSetup, clues: Hidden[], items: Item[], choice: Choice): Hidden[] {
   const names = new Map(namesIn(db(), setup.library).map((n) => [n.id, n.name]));
-  // Developing with unchecked faces: their names come from the face list.
-  if (dev && setup.library === "people") for (const f of storedFaces()) if (!names.has(f.id)) names.set(f.id, f.name);
+  // People: gender from their tags, else from the committed Wikidata list (`npm run genders`), so decoys always match it.
+  const genders = allGenders as Record<string, string>;
+  const genderOf = new Map<string, string>();
+  if (setup.library === "people") {
+    for (const f of storedFaces()) {
+      const g = f.tags?.gender?.[0] ?? genders[f.qid];
+      if (g) genderOf.set(f.id, g);
+      // Developing with unchecked faces: their names come from the face list.
+      if (dev && !names.has(f.id)) names.set(f.id, f.name);
+    }
+  }
   const candidate = (x: Pick<Item, "answerId" | "facets" | "rating">): PickCandidate | null => {
     const name = names.get(x.answerId);
     if (!name) return null;
-    return { answerId: x.answerId, name, tag: setup.tag(x.facets), gender: x.facets.gender?.[0], level: x.facets.level?.[0], rating: Math.round(x.rating / 100) * 100 };
+    const gender = x.facets.gender?.[0] ?? genderOf.get(x.answerId);
+    return { answerId: x.answerId, name, tag: setup.tag(x.facets), gender, level: x.facets.level?.[0], rating: Math.round(x.rating / 100) * 100 };
   };
   const byAnswer = (xs: Item[]) => {
     const out = new Map<string, PickCandidate>();

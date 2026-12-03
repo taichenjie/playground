@@ -326,6 +326,7 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
       guesses: opts.used ?? guesses + (correct ? 1 : 0),
       typed: opts.typed,
       forgiven: opts.forgiven,
+      ...(picking ? { picked: true as const } : {}),
       ...(pace ? { step } : {}),
     };
     const nextAnswers = [...answers, a];
@@ -771,7 +772,7 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
                 </button>
               </div>
               <p className="font-mono text-[11px] text-ink-soft">
-                {picking ? "One pick · keys 1 to 4 work too" : `${MAX_GUESSES - guesses} guess${MAX_GUESSES - guesses === 1 ? "" : "es"} left`} · {setup.clue.rule}
+                {picking ? "One pick, half points · keys 1 to 4 work too" : `${MAX_GUESSES - guesses} guess${MAX_GUESSES - guesses === 1 ? "" : "es"} left`} · {setup.clue.rule}
               </p>
             </>
           ) : (
@@ -779,7 +780,7 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
               {lastAnswer && <TierBadge answer={lastAnswer} big />}
               <p className="text-lg font-bold">
                 {lastAnswer?.correct
-                  ? `Got it ${lastAnswer.step ? setup.clue.stepLabels ? `on the ${setup.clue.stepLabels[lastAnswer.step - 1]?.toLowerCase() ?? "last view"}` : `on the ${["first", "second", "third", "fourth", "fifth", "sixth"][lastAnswer.step - 1]} photo` : `in ${lastAnswer.seconds.toFixed(1)}s`}${lastAnswer.hint ? " with a hint (half points)" : ""}.`
+                  ? `Got it ${lastAnswer.step ? setup.clue.stepLabels ? `on the ${setup.clue.stepLabels[lastAnswer.step - 1]?.toLowerCase() ?? "last view"}` : `on the ${["first", "second", "third", "fourth", "fifth", "sixth"][lastAnswer.step - 1]} photo` : `in ${lastAnswer.seconds.toFixed(1)}s`}${lastAnswer.hint ? " with a hint (half points)" : lastAnswer.picked ? " (picked, half points)" : ""}.`
                   : shown
                     ? `That was ${plain(shown.name)}.`
                     : "…"}
