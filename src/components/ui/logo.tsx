@@ -11,7 +11,7 @@ const TILE_COLOURS = ["bg-daily", "bg-music", "bg-sports", "bg-casino", "bg-pape
  * Mexican wave on hover.
  */
 export function Logo({ size = "md" }: { size?: "md" | "lg" }) {
-  const letters = siteConfig.name.split("");
+  const letters = siteConfig.name.toUpperCase().split("");
   const tile =
     size === "lg"
       ? "size-[clamp(1.9rem,8.5vw,5.5rem)] text-[clamp(1.1rem,5.4vw,3.6rem)] border-[3px] rounded-[clamp(4px,1vw,12px)]"

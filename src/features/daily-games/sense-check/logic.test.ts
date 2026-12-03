@@ -90,8 +90,8 @@ describe("stats & share", () => {
 
   it("builds a share line with every test score", () => {
     assert.equal(
-      shareText("PLAYGROUND", 3, [92, 71, 88, 95, 90]),
-      "PLAYGROUND Sense Check #3 — A (87)\n\n🔢 92  🏃 71  📐 88  🥁 95  📏 90",
+      shareText("Pixiq", 3, [92, 71, 88, 95, 90]),
+      "Pixiq Sense Check #3 — A (87)\n\n🔢 92  🏃 71  📐 88  🥁 95  📏 90",
     );
   });
 });

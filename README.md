@@ -1,4 +1,4 @@
-# PLAYGROUND
+# Pixiq
 
 *Games. Trivia. Challenges.*
 
@@ -6,7 +6,7 @@ An entertainment website with four sections: **Daily Games**, **Music & TV**, **
 
 This is **milestone 1: the website shell**. It has a branded homepage, shared navigation, a "Today" featured strip, four section cards and a placeholder landing page for each section. No games are playable yet, and there is no backend, database or login.
 
-> `PLAYGROUND` and the tagline are working names. The visual style is "arcade sticker-book": warm paper, thick ink outlines, hard shadows, flat colours and lots of motion. See [Changing the brand and style](#changing-the-brand-and-style).
+> The site is called Pixiq; the tagline is a working name. The visual style is "arcade sticker-book": warm paper, thick ink outlines, hard shadows, flat colours and lots of motion. See [Changing the brand and style](#changing-the-brand-and-style).
 
 ## Requirements
 

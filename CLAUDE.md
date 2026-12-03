@@ -1,6 +1,6 @@
 @AGENTS.md
 
-# PLAYGROUND
+# PIXIQ
 
 An entertainment site of short games in Next.js 16 (App Router, cacheComponents, Turbopack), React 19, Tailwind 4 and Motion. The sections are Guess (the signature: Guess the Celebrity, Guess the Athlete and more to come), Daily Games, Music & TV, Sports and Casino. Section metadata lives in `src/features/sections.ts`, and each section's games live in `src/features/<section>/`. The README covers scripts, the photo pipeline and the project structure.
 

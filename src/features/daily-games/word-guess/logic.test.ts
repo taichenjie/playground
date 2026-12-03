@@ -109,8 +109,8 @@ describe("recordResult", () => {
 
 describe("shareText", () => {
   it("renders an emoji grid without revealing letters", () => {
-    const text = shareText("PLAYGROUND", 7, ["crane", "cargo"], "cargo");
-    assert.equal(text, "PLAYGROUND Word Guess #7 2/6\n\n🟩🟦🟦⬜⬜\n🟩🟩🟩🟩🟩");
+    const text = shareText("Pixiq", 7, ["crane", "cargo"], "cargo");
+    assert.equal(text, "Pixiq Word Guess #7 2/6\n\n🟩🟦🟦⬜⬜\n🟩🟩🟩🟩🟩");
     assert.ok(!/cargo|crane/i.test(text));
   });
 });
