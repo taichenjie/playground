@@ -49,6 +49,25 @@ test("a topic with no Global Hard gives its hardest Medium for the Hard slot", (
   assert.match(hard[0].id, /-medium-global-19$/);
 });
 
+test("no topic but Face gives more than one picture", () => {
+  for (let day = 1; day <= 60; day++) {
+    const six = pickDaily(full(), day);
+    const topics = six.filter((x) => x.topic !== "face").map((x) => x.topic);
+    assert.equal(new Set(topics).size, topics.length);
+  }
+});
+
+test("with only faces and countries (photos still downloading), one country and five faces", () => {
+  const pools = full();
+  const only = { face: pools.face, country: pools.country };
+  for (let day = 1; day <= 30; day++) {
+    const six = pickDaily(only, day);
+    assert.equal(six.length, 6);
+    assert.equal(six.filter((x) => x.topic === "country").length, 1);
+    assert.equal(six.filter((x) => x.level === "hard").length, 1);
+  }
+});
+
 test("with only faces in the library, faces fill all six", () => {
   const six = pickDaily({ face: [...make("face", 30, "easy"), ...make("face", 30, "medium"), ...make("face", 5, "hard")] }, 4);
   assert.equal(six.length, 6);

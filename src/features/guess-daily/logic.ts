@@ -32,6 +32,13 @@ export const topicLabel = (t: Topic) => TOPICS.find((x) => x.id === t)?.label ??
 /** Guess the Country plays in the Daily only through pictures that stand alone: a landmark, the flag or the map. */
 export const COUNTRY_KINDS = ["landmark", "flag", "map"];
 
+/**
+ * In the Daily a landmark counts one level harder than its country: shown on
+ * its own, without the flag beside it, a landmark of an Easy country plays
+ * as Medium and one of a Medium country as Hard.
+ */
+export const DAILY_KIND_SHIFT: Record<string, number> = { landmark: 1 };
+
 /** A picture as the browser gets it while playing: no name, only the answer's shape. `logo`: shown whole on white. */
 export type DailyPicture = { slot: number; topic: Topic; label: string; image: string; shape: string; logo?: true };
 
@@ -75,8 +82,8 @@ const RANK: Record<PictureLevel, number> = { easy: 0, medium: 1, hard: 2 };
  *
  * Within a topic and level the pictures play in a fixed shuffled order, one
  * step a day, so a picture doesn't come back until its whole list has
- * played. Topics with no pictures sit out; if fewer than four other topics
- * have any, the ones there are fill the gaps.
+ * played. No topic but Face gives more than one picture: topics with no
+ * pictures yet sit out and faces fill their slots.
  */
 export function pickDaily<T extends Candidate>(pools: Partial<Record<Topic, T[]>>, day: number, theme: DailyTheme<T> | null = null): Picked<T>[] {
   const rand = mulberry32(hash(`pixiq:daily:${day}`));
@@ -111,11 +118,15 @@ export function pickDaily<T extends Candidate>(pools: Partial<Record<Topic, T[]>
 
   const has = (t: Topic) => (byTopic.get(t)?.length ?? 0) > 0;
   const others = TOPICS.map((t) => t.id).filter((t) => t !== "face" && has(t));
-  // The four other topics: distinct where possible, shuffled for the day.
+  // The four other topics, one picture each, shuffled for the day. Topics
+  // with no pictures yet leave their slot to another face, never to a
+  // second picture from a topic already in today's six.
   const shuffled = shuffledOrder(others.length, hash(`pixiq:topics:${day}`)).map((i) => others[i]);
-  const fill: Topic[] = shuffled.length ? Array.from({ length: 4 }, (_, i) => shuffled[i % shuffled.length]) : ["face", "face", "face", "face"];
-  const anyTopic = [...(has("face") ? ["face" as Topic] : []), ...others];
-  const wildcard = anyTopic.length ? anyTopic[Math.floor(rand() * anyTopic.length)] : "face";
+  const fill: Topic[] = Array.from({ length: 4 }, (_, i) => shuffled[i] ?? "face");
+  // The wildcard: a topic not used yet, or a second face.
+  const unused = shuffled.slice(4);
+  const wildcardFrom: Topic[] = [...(has("face") ? ["face" as Topic] : []), ...unused];
+  const wildcard: Topic = wildcardFrom.length ? wildcardFrom[Math.floor(rand() * wildcardFrom.length)] : "face";
 
   // Levels for the five slots after the face: one Easy, three Medium, one Hard, in a random order.
   const levels: PictureLevel[] = ["easy", "medium", "medium", "medium", "hard"];
@@ -130,8 +141,8 @@ export function pickDaily<T extends Candidate>(pools: Partial<Record<Topic, T[]>
   [...fill, wildcard].forEach((topic, i) => {
     const level = levels[i];
     let x = drawNear(topic, level, `slot${i}`);
-    // A topic that ran dry: any topic with something left.
-    for (const t of anyTopic) x ??= drawNear(t, level, `slot${i}`);
+    // A topic that ran dry: another face, else (only in a tiny library) any topic with something left.
+    for (const t of ["face" as Topic, ...others]) x ??= drawNear(t, level, `slot${i}`);
     if (x) out.push(level === "hard" ? { ...x, level: "hard" } : x.level === "hard" ? { ...x, level: "medium" } : x);
   });
   // Easy to hard; within a level, by learned difficulty.

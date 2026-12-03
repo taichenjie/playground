@@ -416,7 +416,7 @@ export function roomRound(setup: GuessSetup, choice: Choice): { clues: RoomClue[
 /* ---------- The Pixiq Daily ---------- */
 
 /** A picture the Daily of 6 can use, from one section: shown whole and sharp (no zoom, no tiles). */
-export type DailyCandidate = { id: string; answerId: string; image: string; level: PictureLevel; reach: Reach; rating: number; logo?: true; section: GuessSlug };
+export type DailyCandidate = { id: string; answerId: string; image: string; kind: string; level: PictureLevel; reach: Reach; rating: number; logo?: true; section: GuessSlug };
 
 /**
  * A section's pictures for the Daily: what its unfiltered play allows (grown
@@ -430,12 +430,13 @@ export function dailyCandidates(slug: GuessSlug, kinds?: string[]): DailyCandida
   if (setup.clue.ladder) {
     const overrides = levelOverrides();
     const rows = queryClues(db(), setup.library, setup.base).filter((r) => !kinds || kinds.includes(r.kind));
-    return rows.map((r) => ({ id: r.clueId, answerId: r.answerId, image: r.media, rating: r.rating, section: slug, ...tagged({ facets: withTags(r, r.facets, overrides) }) }));
+    return rows.map((r) => ({ id: r.clueId, answerId: r.answerId, image: r.media, kind: r.kind, rating: r.rating, section: slug, ...tagged({ facets: withTags(r, r.facets, overrides) }) }));
   }
   return matching(playable(setup, setup.slug), setup, EVERYONE).map((x) => ({
     id: x.id,
     answerId: x.answerId,
     image: x.image,
+    kind: x.tiles ? "logo" : "photo",
     rating: x.rating,
     section: slug,
     ...tagged(x),
