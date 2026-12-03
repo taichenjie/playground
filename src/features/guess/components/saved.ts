@@ -6,8 +6,8 @@
 
 import type { DailyStreak } from "@/lib/daily";
 import type { Answer } from "@/lib/guess/scoring";
-import { readJSON } from "@/lib/storage";
-import type { Hidden, Revealed } from "../logic";
+import { readJSON, writeJSON } from "@/lib/storage";
+import { parseAnswerMode, type AnswerMode, type Hidden, type Revealed } from "../logic";
 import type { GuessSlug } from "../setups";
 
 export type Mode = "daily" | "free" | "challenge";
@@ -20,6 +20,8 @@ export type Result = {
   clues: Revealed[];
   /** A challenge's score to beat, if the link carried one. */
   beat?: number | null;
+  /** How it was answered; typed if missing (older results). */
+  answer?: AnswerMode;
 };
 
 /** Today's Daily Ten while it's being played, so leaving and coming back resumes it. */
@@ -53,3 +55,8 @@ export function load(slug: GuessSlug): Saved {
 /** The streak as it stands today: one that missed yesterday's daily shows as 0. */
 export const liveStreak = (s: DailyStreak, puzzle: number) =>
   s.lastCompleted !== null && s.lastCompleted >= puzzle - 1 ? s.currentStreak : 0;
+
+/** How the player likes to answer in free play, typed or picked from four: one choice for every Guess section. */
+const ANSWER_KEY = "pg:guess:answer:v1";
+export const loadAnswerMode = (): AnswerMode => parseAnswerMode(readJSON<string>(ANSWER_KEY));
+export const saveAnswerMode = (mode: AnswerMode) => writeJSON(ANSWER_KEY, mode);

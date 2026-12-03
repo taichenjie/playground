@@ -17,6 +17,7 @@ import {
   optionsFor,
   parseChallenge,
   parseChoice,
+  pickOptions,
   pickRound,
   clockFor,
   focusOrigin,
@@ -200,13 +201,60 @@ describe("challenge links", () => {
     const c = choose({ sport: ["Football"] }, "hard");
     const link = q(challengeQuery(faces, c, { ids: ["4494d37b3d06-1c7422b4", "abc_1"], score: 1840 }));
     assert.deepEqual(parseChoice(faces, link), c);
-    assert.deepEqual(parseChallenge(link), { ids: ["4494d37b3d06-1c7422b4", "abc_1"], score: 1840 });
+    assert.deepEqual(parseChallenge(link), { ids: ["4494d37b3d06-1c7422b4", "abc_1"], score: 1840, answer: "typed" });
+  });
+
+  it("carry the host's answer mode, typed unless it says pick", () => {
+    const link = q(challengeQuery(faces, EVERYONE, { ids: ["a1"], score: null, answer: "pick" }));
+    assert.equal(link.get("ans"), "pick");
+    assert.equal(parseChallenge(link)?.answer, "pick");
+    assert.equal(parseChallenge(q("vs=a1&ans=junk"))?.answer, "typed");
   });
 
   it("ignore junk ids and scores", () => {
     assert.equal(parseChallenge(q("sport=Football")), null);
-    assert.deepEqual(parseChallenge(q("vs=ok1.<script>.ok1.ok2&beat=-5")), { ids: ["ok1", "ok2"], score: null });
+    assert.deepEqual(parseChallenge(q("vs=ok1.<script>.ok1.ok2&beat=-5")), { ids: ["ok1", "ok2"], score: null, answer: "typed" });
     assert.equal(parseChallenge(q(`vs=${Array.from({ length: 30 }, (_, i) => `id${i}`).join(".")}`))!.ids.length, 20);
+  });
+});
+
+describe("pick-from-four answers", () => {
+  const cand = (answerId: string, name: string, tag: string, rating: number, gender?: string) => ({ answerId, name, tag, rating, gender, level: "easy" });
+  const answer = cand("a", "Lionel Messi (footballer)", "Football", 1500, "male");
+  const others = [
+    cand("b", "Cristiano Ronaldo", "Football", 1520, "male"),
+    cand("c", "Neymar", "Football", 1480, "male"),
+    cand("d", "Kylian Mbappé", "Football", 1550, "male"),
+    cand("e", "Alex Morgan", "Football", 1500, "female"),
+    cand("f", "Serena Williams", "Tennis", 1500, "female"),
+    cand("g", "Neymar (footballer)", "Football", 1490, "male"),
+  ];
+
+  it("gives four different names, one of them the answer without its note", () => {
+    const opts = pickOptions(answer, others, "clue1");
+    assert.equal(opts.length, 4);
+    assert.equal(new Set(opts).size, 4);
+    assert.ok(opts.includes("Lionel Messi"));
+  });
+
+  it("picks lookalike decoys first: same gender and tag", () => {
+    for (const seed of ["clue1", "clue2", "clue3"]) {
+      assert.deepEqual([...pickOptions(answer, others, seed)].sort(), ["Cristiano Ronaldo", "Kylian Mbappé", "Lionel Messi", "Neymar"]);
+    }
+  });
+
+  it("never mixes genders while enough of the answer's remain", () => {
+    const women = [cand("w1", "Alex Morgan", "Football", 1500, "female"), cand("w2", "Megan Rapinoe", "Football", 1500, "female"), cand("w3", "Sam Kerr", "Football", 1500, "female")];
+    const men = [cand("m1", "Roger Federer", "Tennis", 2400, "male"), cand("m2", "Usain Bolt", "Athletics", 2400, "male"), cand("m3", "LeBron James", "Basketball", 2400, "male")];
+    assert.deepEqual([...pickOptions(answer, [...women, ...men], "x")].sort(), ["LeBron James", "Lionel Messi", "Roger Federer", "Usain Bolt"]);
+  });
+
+  it("is the same for the same clue every time, so a challenge matches", () => {
+    assert.deepEqual(pickOptions(answer, others, "clue1"), pickOptions(answer, [...others].reverse(), "clue1"));
+  });
+
+  it("gives fewer names when the section has too few", () => {
+    assert.deepEqual(pickOptions(answer, [], "x"), ["Lionel Messi"]);
   });
 });
 
