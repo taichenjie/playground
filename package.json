@@ -8,6 +8,7 @@
   },
   "scripts": {
     "dev": "next dev",
+    "phone": "node scripts/phone.ts",
     "rooms": "wrangler dev -c workers/rooms/wrangler.jsonc --ip 0.0.0.0 --port 8787 --var ROOMS_SECRET:local-dev-only",
     "build": "next build",
     "start": "next start",
