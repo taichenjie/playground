@@ -5,7 +5,8 @@
  */
 
 import { mulberry32 } from "../../lib/daily.ts";
-import { byLevel, facetCounts, matchesFilter, type FacetFilter, type Facets, type Level } from "../../lib/guess/filters.ts";
+import { facetCounts, matchesFilter, type FacetFilter, type Facets, type Level } from "../../lib/guess/filters.ts";
+import { isReach, type Reach } from "../../lib/guess/levels.ts";
 import { ROUND, ROUND_CHOICES, SECONDS } from "../../lib/guess/scoring.ts";
 import type { FacetOption, GuessSetup } from "./setups.ts";
 
@@ -14,9 +15,11 @@ export type { Level };
 /**
  * What the player picked in free play: values per facet (OR within a facet,
  * AND across), a difficulty and the round's length. No filters at all is a
- * random mix of the whole section.
+ * random mix of the whole section. `home` is the player's own region, from
+ * their browser's time zone: never in links, it only steers which regional
+ * pictures an unfiltered round may use (see poolFor).
  */
-export type Choice = { facets: FacetFilter; level: Level; count: number };
+export type Choice = { facets: FacetFilter; level: Level; count: number; home?: Exclude<Reach, "global"> };
 
 /** Wrong guesses allowed per clue. */
 export const MAX_GUESSES = 3;
@@ -39,14 +42,16 @@ export type StepPhoto = { id: string; image: string; kind: string; credit: Credi
 /** What the browser gets once a clue is over. `tag` is a short description such as "Singer · Korean". */
 export type Revealed = Omit<Hidden, "steps"> & { name: string; tag: string; credit: Credit; steps?: StepPhoto[] };
 
-export const EVERYONE: Choice = { facets: {}, level: "normal", count: ROUND };
+export const EVERYONE: Choice = { facets: {}, level: "mix", count: ROUND };
 
 export type LevelSetup = { id: Level; label: string; note: string };
 
+/** The difficulty choices, the same in every section. Each picture has one level (see src/features/guess/levels.ts). */
 export const LEVELS: LevelSetup[] = [
-  { id: "easy", label: "Easy", note: "The easiest third of your mix" },
-  { id: "normal", label: "Normal", note: "Everyone in your mix" },
-  { id: "hard", label: "Hard", note: "The harder half of your mix" },
+  { id: "mix", label: "Mix", note: "Easy and Medium pictures; every level once you pick a filter" },
+  { id: "easy", label: "Easy", note: "Pictures almost everyone knows" },
+  { id: "medium", label: "Medium", note: "Well known, but not to everyone" },
+  { id: "hard", label: "Hard", note: "For fans and experts" },
 ];
 
 /** A clue as the round picker sees it. `rating` is the contextual difficulty (higher is harder). */
@@ -65,9 +70,10 @@ export function parseChoice(setup: GuessSetup, q: URLSearchParams): Choice {
     const values = [...new Set(raw.split(",").map(clean).filter(Boolean))].filter((v) => !allowed || allowed.includes(v)).slice(0, MAX_VALUES);
     if (values.length) facets[f.id] = values.sort();
   }
-  const level = levelsFor(setup).find((l) => l.id === q.get("level"))?.id ?? "normal";
+  const level = levelsFor(setup).find((l) => l.id === q.get("level"))?.id ?? "mix";
   const count = ROUND_CHOICES.find((n) => String(n) === q.get("n")) ?? ROUND;
-  return { facets, level, count };
+  const home = q.get("home");
+  return { facets, level, count, ...(isReach(home) && home !== "global" ? { home } : {}) };
 }
 
 /** The link form of a choice, in a fixed order so the same choice always gives the same text. */
@@ -77,7 +83,7 @@ export function choiceQuery(setup: GuessSetup, c: Choice): string {
     const values = c.facets[f.id];
     if (values?.length) q.set(f.id, [...values].sort().join(","));
   }
-  if (c.level !== "normal") q.set("level", c.level);
+  if (c.level !== "mix") q.set("level", c.level);
   if (c.count !== ROUND) q.set("n", String(c.count));
   return q.toString();
 }
@@ -88,7 +94,7 @@ export function choiceQuery(setup: GuessSetup, c: Choice): string {
  * inside "Football + Europe" once enough people play that mix.
  */
 export function nicheKey(setup: GuessSetup, c: Pick<Choice, "facets">): string {
-  const q = choiceQuery(setup, { facets: c.facets, level: "normal", count: ROUND });
+  const q = choiceQuery(setup, { facets: c.facets, level: "mix", count: ROUND });
   return q ? `${setup.slug}?${q}` : setup.slug;
 }
 
@@ -96,7 +102,6 @@ export function nicheKey(setup: GuessSetup, c: Pick<Choice, "facets">): string {
 export function libraryFilter(setup: GuessSetup, c: Pick<Choice, "facets">): FacetFilter {
   const out: FacetFilter = { ...setup.base };
   for (const [facet, values] of Object.entries(c.facets)) if (values.length) out[facet] = values;
-  if (setup.unfiltered && !Object.values(c.facets).some((v) => v.length)) Object.assign(out, setup.unfiltered);
   for (const u of setup.whileUnpicked ?? []) if (!c.facets[u.facet]?.length) Object.assign(out, u.add);
   return out;
 }
@@ -107,7 +112,7 @@ const labelOf = (setup: GuessSetup, facet: string, value: string) =>
 /** "Football + Tennis · Europe · Hard", or "Everyone". */
 export function describe(setup: GuessSetup, c: Choice): string {
   const parts = setup.facets.filter((f) => c.facets[f.id]?.length).map((f) => c.facets[f.id].map((v) => labelOf(setup, f.id, v)).join(" + "));
-  if (c.level !== "normal") parts.push(levelsFor(setup).find((l) => l.id === c.level)?.label ?? c.level);
+  if (c.level !== "mix") parts.push(levelsFor(setup).find((l) => l.id === c.level)?.label ?? c.level);
   return parts.join(" · ") || (setup.allLabel ?? "Everyone");
 }
 
@@ -117,17 +122,41 @@ export const matching = <T extends Item>(items: T[], setup: GuessSetup, c: Pick<
   return items.filter((x) => matchesFilter(x.facets, filter));
 };
 
-/** The difficulty choices a section offers: its own (Guess the Country's tiers of countries) or the relative ones. */
-export const levelsFor = (setup: GuessSetup) => setup.levels ?? LEVELS;
+/** The difficulty choices a section offers, with its own words where it has them ("Geography nerd"). */
+export const levelsFor = (setup: GuessSetup): LevelSetup[] => LEVELS.map((l) => ({ ...l, ...setup.levelLabels?.[l.id] }));
+
+/** A picture's level and region tag, which the server adds to its facets (see src/features/guess/levels.ts). */
+export const levelOf = (x: Pick<Item, "facets">) => x.facets.level?.[0] ?? "medium";
+export const reachOf = (x: Pick<Item, "facets">) => x.facets.reach?.[0] ?? "global";
+
+/** A narrowing that would leave fewer answers than this is skipped, so a small section still fills its rounds. */
+export const MIN_POOL = 30;
+
+const answerCount = (xs: Item[]) => new Set(xs.map((x) => x.answerId)).size;
+/** Keeps what passes `keep`, unless that leaves too little to play. */
+const narrow = <T extends Item>(xs: T[], keep: (x: T) => boolean) => {
+  const kept = xs.filter(keep);
+  return answerCount(kept) >= MIN_POOL ? kept : xs;
+};
+
+/** Whether the player picked any filter. */
+export const picked = (c: Pick<Choice, "facets">) => Object.values(c.facets).some((v) => v.length);
 
 /**
- * The pool a round is drawn from. Difficulty is relative to the filtered pool
- * (see byLevel), unless the section sets fixed pools per level: Guess the
- * Country's Normal is the best-known countries, its Hard every country.
+ * The pool a round is drawn from: the filters, then the level. Picking Easy,
+ * Medium or Hard plays only pictures of that level. Mix, the default, plays
+ * Easy and Medium pictures until the player picks a filter, which opens
+ * every level (a fan picking one club wants all its players). With no filter
+ * picked, a round also leans to the player's own region: global pictures
+ * plus their region's, leaving out pictures known only elsewhere. Region
+ * themes (Korea, Japanese food…) are filters, so they open everything.
  */
 export const poolFor = <T extends Item>(items: T[], setup: GuessSetup, c: Choice) => {
-  const fixed = setup.levels?.find((l) => l.id === c.level);
-  return fixed ? matching(items, setup, c).filter((x) => matchesFilter(x.facets, fixed.filter)) : byLevel(matching(items, setup, c), c.level);
+  let pool = matching(items, setup, c);
+  if (c.level !== "mix") pool = pool.filter((x) => levelOf(x) === c.level);
+  if (picked(c)) return pool;
+  if (c.level === "mix") pool = narrow(pool, (x) => levelOf(x) !== "hard");
+  return narrow(pool, (x) => reachOf(x) === "global" || reachOf(x) === c.home);
 };
 
 /** One clue per answer: an answer with several photos appears once, through its first. */
@@ -179,7 +208,7 @@ export function hash(s: string) {
   return h >>> 0;
 }
 
-/** The section's Daily Ten: everyone in the section, normal difficulty, the same set for everyone that day. */
+/** The section's Daily Ten: Easy and Medium pictures known worldwide, the same set for everyone that day. */
 export const dailyRound = <T extends Item>(items: T[], setup: GuessSetup, day: number) =>
   pickRound(poolFor(items, setup, EVERYONE), setup, EVERYONE, mulberry32(hash(`guess:${setup.slug}:daily:${day}`)));
 
@@ -188,8 +217,8 @@ export function menuCounts<T extends Item>(items: T[], setup: GuessSetup, c: Cho
   const base = items.filter((x) => matchesFilter(x.facets, setup.base));
   const facets: Record<string, Record<string, number>> = {};
   for (const f of setup.facets) {
-    // Counted as if this facet were picked: the "nothing picked" limit
-    // (well-known people only) doesn't apply once any choice is made.
+    // Counted as if this facet were picked: the "nothing picked" limits
+    // (no Hard pictures in Mix, the lean to the home region) don't apply once any choice is made.
     const others = libraryFilter(setup, { facets: { ...c.facets, [f.id]: ["picked"] } });
     facets[f.id] = facetCounts(base, others, f.id);
   }

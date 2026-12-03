@@ -9,6 +9,7 @@ import { GameHeader } from "@/components/games/game-header";
 import { Toast, useToast } from "@/components/games/toast";
 import { advanceStreak } from "@/lib/daily";
 import { pointsFor, scoreOf, tierAt, tierAtStep, tierFor, tiersFor, type Answer } from "@/lib/guess/scoring";
+import { browserTimeZone, withHome } from "@/lib/guess/levels";
 import { writeJSON } from "@/lib/storage";
 import { useDailyPuzzle } from "@/lib/use-daily-puzzle";
 import { useHydrated } from "@/lib/use-hydrated";
@@ -259,7 +260,7 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
     const query = savedRef.current.prefs;
     setPhase("loading");
     try {
-      const data = await post<{ clues: Hidden[] }>("/api/guess/round", { section: slug, mode: "free", query, seen: savedRef.current.seen });
+      const data = await post<{ clues: Hidden[] }>("/api/guess/round", { section: slug, mode: "free", query: withHome(query, browserTimeZone()), seen: savedRef.current.seen });
       if (data.clues.length < 3) throw new Error("Not enough photos for these filters");
       startRound("free", data.clues, query);
     } catch (e) {
@@ -286,7 +287,7 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
   const startRoom = async () => {
     setPhase("loading");
     try {
-      const { code } = await post<{ code: string }>("/api/guess/room", { section: slug, query: savedRef.current.prefs });
+      const { code } = await post<{ code: string }>("/api/guess/room", { section: slug, query: withHome(savedRef.current.prefs, browserTimeZone()) });
       router.push(roomHref(code));
     } catch (e) {
       show((e as Error).message, 3000);
@@ -373,7 +374,7 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
   };
 
   // Easy levels of a ladder section: the tag (the continent) appears by itself with the last photo.
-  const level = mode === "daily" ? "normal" : parseChoice(setup, new URLSearchParams(roundQuery)).level;
+  const level = mode === "daily" ? "mix" : parseChoice(setup, new URLSearchParams(roundQuery)).level;
   const freeHintLevel = !!ladder && !!setup.clue.hint?.freeAtLastPhoto.includes(level);
 
   // Clock: ticks while a clue is on screen; time running out counts as a miss.

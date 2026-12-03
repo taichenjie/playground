@@ -20,11 +20,6 @@ export function parseCatalog(catalog: Record<string, string>): CatalogEntry[] {
   );
 }
 
-/** How well known a brand is, from its Wikidata sitelinks: "everyday" (Easy), "common" (Normal) or "rare" (Hard only). */
-export const EVERYDAY_FAME = 50;
-export const COMMON_FAME = 20;
-export const tierOf = (fame: number) => (fame >= EVERYDAY_FAME ? "everyday" : fame >= COMMON_FAME ? "common" : "rare");
-
 const fold = (s: string) =>
   s
     .normalize("NFKD")

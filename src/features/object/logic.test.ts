@@ -6,6 +6,8 @@ import { SETUPS } from "../guess/setups.ts";
 import { CATEGORIES, THEMES } from "./categories.ts";
 import { pickFocus } from "./focus.ts";
 import { facetsOf } from "./library.ts";
+import { objectTags } from "../guess/levels.ts";
+import { levelsFor } from "../guess/logic.ts";
 import { OBJECTS } from "./objects.ts";
 
 const setup = SETUPS.object;
@@ -50,15 +52,28 @@ describe("the object library", () => {
   });
 
   it("tags objects for the filters", () => {
-    assert.deepEqual(facetsOf(find("abacus")), { category: ["school", "money", "vintage", "asian"], tier: ["odd"] });
+    assert.deepEqual(facetsOf(find("abacus")), { category: ["school", "money", "vintage", "asian"] });
+  });
+
+  it("makes the first everyday things of each category Easy, other everyday things Medium and odd things Hard", () => {
+    const tags = objectTags(OBJECTS);
+    assert.equal(tags.size, OBJECTS.length);
+    assert.equal(tags.get("whisk")?.level, "easy");
+    assert.equal(tags.get("muffin-tin")?.level, "medium");
+    assert.equal(tags.get("mandoline")?.level, "hard");
+    assert.equal(tags.get("abacus")?.reach, "global");
+    const easy = [...tags.values()].filter((t) => t.level === "easy").length;
+    assert.ok(easy >= 200 && easy <= 320, String(easy));
   });
 });
 
 describe("the Guess the Object setup", () => {
   it("offers every category, with Easy everyday and Hard odd", () => {
     assert.equal(setup.facets[0].options?.length, CATEGORIES.length);
-    assert.deepEqual(setup.levels?.find((l) => l.id === "easy")?.filter, { tier: ["everyday"] });
-    assert.deepEqual(setup.levels?.find((l) => l.id === "hard")?.filter, { tier: ["odd"] });
+    assert.deepEqual(
+      levelsFor(setup).map((l) => l.id),
+      ["mix", "easy", "medium", "hard"],
+    );
     assert.equal(setup.clue.reveal, "zoom");
     assert.equal(setup.clue.zoom?.steps, 4);
   });

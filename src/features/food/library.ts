@@ -12,11 +12,12 @@ import { getMeta, retireMissing, setMeta, setQuality, upsertAnswer, upsertClue, 
 import type { Facets } from "../../lib/guess/filters.ts";
 import { priorRating } from "../../lib/guess/rating.ts";
 import { hash, type Credit } from "../guess/logic.ts";
+import { foodTags } from "../guess/levels.ts";
 import { categoryOf } from "./categories.ts";
 
 export const SECTION = "foods";
 /** Bump when the way the import or photos.json maps into the database changes, to force a re-sync. */
-const SYNC_RULES = "1: first version";
+const SYNC_RULES = "2: picture levels and region tags";
 
 /** A food as scripts/import-foods.ts writes it. */
 export type ImportedFood = {
@@ -59,21 +60,11 @@ export type FoodPhoto = {
 
 export const answerIdFor = (qid: string) => `food-${qid}`;
 
-/**
- * How well known a food is, from its sitelinks: "everyday" (sushi, mango;
- * Easy), "common" (the rest of Normal and the Daily Ten) or "rare" (only in
- * Food nerd).
- */
-export const EVERYDAY_FAME = 40;
-export const COMMON_FAME = 15;
-export const tierOf = (fame: number) => (fame >= EVERYDAY_FAME ? "everyday" : fame >= COMMON_FAME ? "common" : "rare");
-
 /** A food's filter tags. Cuisine is a filter only: the tag players see comes from the category (see foodTag). */
 export const facetsOf = (f: ImportedFood): Facets => ({
   category: [f.category],
   theme: [categoryOf(f.category)?.theme ?? "dishes"],
   cuisine: f.cuisine,
-  tier: [tierOf(f.fame)],
 });
 
 /** A photo's starting difficulty, from its food's fame rank in the library (the best known start easiest). */
@@ -105,6 +96,7 @@ export function syncFoods(db: Db, foods: ImportedFood[], photos: FoodPhoto[], fo
         credit: p.credit,
         width: p.width,
         height: p.height,
+        ...foodTags(f),
         prior: prior.get(f.qid)!,
         reviewed: p.status === "allowed" ? "approved" : p.status === "rejected" ? "rejected" : null,
       });

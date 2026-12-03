@@ -3,7 +3,8 @@ import { test } from "node:test";
 import { TILE_GRID, tilesOpen } from "../guess/logic.ts";
 import { SETUPS } from "../guess/setups.ts";
 import { BRAND_CATEGORIES, LEAGUES, LEAGUE_OPTIONS, PICKER_THEMES, brandTag, regionOf } from "./categories.ts";
-import { cleanAliases, parseCatalog, pickLogo, teamAliases, tierOf } from "./logic.ts";
+import { cleanAliases, parseCatalog, pickLogo, teamAliases } from "./logic.ts";
+import { brandTags } from "../guess/levels.ts";
 import { CATALOG } from "../../../scripts/brand-catalog.ts";
 
 test("brand list entries read into name, accepted names and Wikipedia title", () => {
@@ -32,10 +33,13 @@ test("every category belongs to a theme, and every league to a category and a me
   }
 });
 
-test("fame sets the tier", () => {
-  assert.equal(tierOf(120), "everyday");
-  assert.equal(tierOf(30), "common");
-  assert.equal(tierOf(5), "rare");
+test("fame sets the level; well-known brands are global, the rest take their home region", () => {
+  assert.deepEqual(brandTags({ fame: 120, regions: ["japan"] }), { level: "easy", reach: "global" });
+  assert.deepEqual(brandTags({ fame: 40, regions: [] }), { level: "medium", reach: "global" });
+  assert.deepEqual(brandTags({ fame: 10, regions: ["korea"] }), { level: "hard", reach: "asia" });
+  assert.deepEqual(brandTags({ fame: 10, regions: ["europe"] }), { level: "hard", reach: "europe" });
+  // A brand at home in two regions is known more widely.
+  assert.deepEqual(brandTags({ fame: 10, regions: ["europe", "america"] }), { level: "hard", reach: "global" });
 });
 
 test("accepted names drop repeats and the answer itself", () => {

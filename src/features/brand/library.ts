@@ -13,11 +13,11 @@ import type { Facets } from "../../lib/guess/filters.ts";
 import { priorRating } from "../../lib/guess/rating.ts";
 import { hash, type Credit, type Focus } from "../guess/logic.ts";
 import { categoryOf } from "./categories.ts";
-import { tierOf } from "./logic.ts";
+import { brandTags } from "../guess/levels.ts";
 
 export const SECTION = "brands";
 /** Bump when the way the import or photos.json maps into the database changes, to force a re-sync. */
-const SYNC_RULES = "1: first version";
+const SYNC_RULES = "2: picture levels and region tags";
 
 /** A brand or team as scripts/import-brands.ts writes it. */
 export type ImportedBrand = {
@@ -71,7 +71,6 @@ export const facetsOf = (b: ImportedBrand): Facets => ({
   theme: [...new Set(b.categories.map((c) => categoryOf(c)?.theme ?? "shops"))],
   region: b.regions,
   ...(b.league ? { league: [b.league] } : {}),
-  tier: [tierOf(b.fame)],
 });
 
 /** Starting difficulty from the brand's fame rank; a logo starts a little easier than a product close-up. */
@@ -101,6 +100,7 @@ export function syncBrands(db: Db, brands: ImportedBrand[], photos: BrandPhoto[]
         width: p.width,
         height: p.height,
         ...(p.focus ? { focus: p.focus } : {}),
+        ...brandTags(b),
         prior: priorRating(easiness),
         reviewed: p.status === "allowed" ? "approved" : p.status === "rejected" ? "rejected" : null,
       });

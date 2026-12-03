@@ -11,11 +11,12 @@ import { getMeta, retireMissing, setMeta, setQuality, upsertAnswer, upsertClue, 
 import type { Facets } from "../../lib/guess/filters.ts";
 import { priorRating } from "../../lib/guess/rating.ts";
 import { hash, type Credit } from "../guess/logic.ts";
+import { objectTags } from "../guess/levels.ts";
 import { OBJECTS, type GuessObject } from "./objects.ts";
 
 export const SECTION = "objects";
 /** Bump when the way photos.json maps into the database changes, to force a re-sync. */
-const SYNC_RULES = "1: first version";
+const SYNC_RULES = "2: picture levels and region tags";
 
 /** A photo as stored in photos.json. */
 export type ObjectPhoto = {
@@ -43,8 +44,8 @@ export type ObjectPhoto = {
 
 export const answerIdFor = (objectId: string) => `object-${objectId}`;
 
-/** An object's filter tags: its categories, and "everyday" (Easy) or "odd" (Hard). */
-export const facetsOf = (o: GuessObject): Facets => ({ category: o.categories, tier: [o.tier] });
+/** An object's filter tags: its categories. Its level and region tag are the photo's (see objectTags). */
+export const facetsOf = (o: GuessObject): Facets => ({ category: o.categories });
 
 /** A photo's starting difficulty before players teach it: everyday things are easier. On rating.ts's scale, as a "fame" percentile. */
 export const priorFor = (o: GuessObject) => priorRating(o.tier === "everyday" ? 0.7 : 0.3);
@@ -58,6 +59,7 @@ export function syncObjects(db: Db, photos: ObjectPhoto[], force = false): boole
   const version = String(hash(SYNC_RULES + JSON.stringify(OBJECTS) + JSON.stringify(photos)));
   if (!force && getMeta(db, "objects:source") === version) return false;
   const byId = new Map(OBJECTS.map((o) => [o.id, o]));
+  const tags = objectTags(OBJECTS);
   db.exec("BEGIN");
   try {
     for (const o of OBJECTS) {
@@ -74,6 +76,7 @@ export function syncObjects(db: Db, photos: ObjectPhoto[], force = false): boole
         width: p.width,
         height: p.height,
         focus: p.focus,
+        ...tags.get(o.id)!,
         prior: priorFor(o),
         reviewed: p.status === "allowed" ? "approved" : p.status === "rejected" ? "rejected" : null,
       });

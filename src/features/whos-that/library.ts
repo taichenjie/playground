@@ -9,14 +9,16 @@
 
 import { famePercentiles, priorRating } from "../../lib/guess/rating.ts";
 import { getMeta, retireMissing, setMeta, upsertAnswer, upsertClue, type ClueRow, type Db } from "../../lib/guess/db.ts";
-import { hash, knownWidely, knownWorldwide, nameCounts, singleNames, words, type Category, type Face, type NameCounts, type Region } from "./logic.ts";
+import { faceTags } from "../guess/levels.ts";
+import { countryById } from "../country/countries.ts";
+import { hash, nameCounts, singleNames, words, type Category, type Face, type NameCounts, type Region } from "./logic.ts";
 import { LEGEND_BORN } from "../guess/setups.ts";
 import type { Facets } from "../../lib/guess/filters.ts";
 import { NICKNAMES } from "./nicknames.ts";
 
 export const SECTION = "people";
 /** Bump when the way faces.json maps into the database changes, to force a re-sync. */
-const SYNC_RULES = "5: phase B tags, reach for imports, fame rank per category";
+const SYNC_RULES = "6: picture levels and region tags";
 
 /** A face as stored in faces.json. `status` is a person's decision; see scripts/build-faces.ts. */
 export type StoredFace = Face & { qid: string; status: "unreviewed" | "allowed" | "rejected" };
@@ -38,9 +40,9 @@ export function answersOf(f: StoredFace, library: StoredFace[] | NameCounts): st
 
 /**
  * A face's filter tags. Besides what faces.json says directly: `era`
- * (legends or now, from the birth year), `reach` ("global" for anyone shown
- * in unfiltered play, see knownWorldwide) and the Wikidata tags (team,
- * league, position, decade, group, genre, gender; see tags.ts).
+ * (legends or now, from the birth year) and the Wikidata tags (team,
+ * league, position, decade, group, genre, gender; see tags.ts). Its level
+ * and region tag are the photo's (see faceTags).
  */
 export function facetsOf(f: Face): Facets {
   return {
@@ -52,7 +54,6 @@ export function facetsOf(f: Face): Facets {
     sport: f.sport ? [f.sport] : [],
     born: f.born ? [String(f.born)] : [],
     era: f.born ? [f.born <= LEGEND_BORN ? "legends" : "now"] : [],
-    reach: [...(knownWorldwide(f) ? ["global"] : []), ...(knownWidely(f) ? ["wide"] : [])],
   };
 }
 
@@ -80,6 +81,8 @@ function famePercentilesByCategory(faces: StoredFace[]): number[] {
   return out;
 }
 
+const continentOf = (iso: string) => countryById(iso)?.continent;
+
 export function syncFaces(db: Db, faces: StoredFace[], force = false): boolean {
   let version = versions.get(faces);
   if (!version) {
@@ -105,6 +108,7 @@ export function syncFaces(db: Db, faces: StoredFace[], force = false): boolean {
         answerId: f.id,
         media: f.image,
         credit: f.credit,
+        ...faceTags(f, continentOf),
         prior: priorRating(pct[i]),
         // A person's decision overrides the automatic photo checks (src/lib/guess/quality.ts);
         // without one, the checks decide what plays.

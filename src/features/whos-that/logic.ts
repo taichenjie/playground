@@ -50,22 +50,7 @@ export type Face = {
   niches?: string[];
 };
 
-/**
- * Unfiltered play (the Daily Ten, and free play with no filters) only
- * includes people known well beyond their own country or niche: those with
- * an article in at least this many language Wikipedias. The hand-picked
- * roster counts as known worldwide, except Korean stars, who are held to
- * this bar too. Everyone appears once any filter is picked. (The "reach"
- * facet, see library.ts.)
- */
-export const WORLDWIDE_FAME = 50;
-
-/** Whether a face plays in unfiltered rounds (see WORLDWIDE_FAME). */
-export const knownWorldwide = (f: Pick<Face, "korean" | "fame" | "niches">) => (!f.korean && !f.niches?.length) || f.fame >= WORLDWIDE_FAME;
-
-/** A lower bar for small sections (YouTubers): known beyond their own country, if not worldwide. */
-export const WIDELY_KNOWN_FAME = 15;
-export const knownWidely = (f: Pick<Face, "korean" | "fame" | "niches">) => knownWorldwide(f) || f.fame >= WIDELY_KNOWN_FAME;
+/* Who plays in unfiltered rounds is now set by each photo's level and region tag: see faceTags in src/features/guess/levels.ts. */
 
 /* ---------- One-name answers ---------- */
 

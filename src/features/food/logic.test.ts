@@ -6,7 +6,8 @@ import { dailyRound, parseChoice, poolFor, type Item } from "../guess/logic.ts";
 import { SETUPS } from "../guess/setups.ts";
 import { SOURCES } from "../../../scripts/food-catalog.ts";
 import { CUISINES, FOOD_CATEGORIES, FOOD_THEMES, PICKER_THEMES, foodTag } from "./categories.ts";
-import { SECTION, answerIdFor, facetsOf, syncFoods, tierOf, type FoodPhoto, type ImportedFood } from "./library.ts";
+import { SECTION, answerIdFor, facetsOf, syncFoods, type FoodPhoto, type ImportedFood } from "./library.ts";
+import { foodTags } from "../guess/levels.ts";
 import { answerName, cleanAliases, cuisinesFor, goodAnswer, otherNumber } from "./logic.ts";
 
 const food = SETUPS.food;
@@ -150,12 +151,14 @@ const photosFor = (foods: ImportedFood[]): FoodPhoto[] =>
   );
 
 describe("food library", () => {
-  it("sorts foods into everyday, common and rare by fame", () => {
-    assert.equal(tierOf(120), "everyday");
-    assert.equal(tierOf(20), "common");
-    assert.equal(tierOf(3), "rare");
+  it("sets a level by fame, and a region from the cuisine for little-known food", () => {
+    assert.deepEqual(foodTags({ fame: 120, cuisine: ["japanese", "asian"] }), { level: "easy", reach: "global" });
+    assert.deepEqual(foodTags({ fame: 30, cuisine: [] }), { level: "medium", reach: "global" });
+    assert.deepEqual(foodTags({ fame: 5, cuisine: ["japanese", "asian"] }), { level: "hard", reach: "asia" });
+    assert.deepEqual(foodTags({ fame: 5, cuisine: ["mexican"] }), { level: "hard", reach: "americas" });
+    assert.deepEqual(foodTags({ fame: 5, cuisine: [] }), { level: "hard", reach: "global" }, "fruit and spices are everywhere");
     const f = foodsFor(1)[0];
-    assert.deepEqual(facetsOf(f), { category: ["noodles"], theme: ["dishes"], cuisine: ["japanese", "asian"], tier: ["everyday"] });
+    assert.deepEqual(facetsOf(f), { category: ["noodles"], theme: ["dishes"], cuisine: ["japanese", "asian"] });
   });
 
   it("syncs foods and photos into the database, and only playable photos are served", () => {
@@ -169,22 +172,25 @@ describe("food library", () => {
     const rows = queryClues(db, SECTION);
     assert.equal(rows.length, photos.length - 2);
     assert.ok(rows.every((r) => r.answerId.startsWith("food-")));
+    // Every picture carries its level and region tag.
+    const byQid = new Map(foods.map((f) => [answerIdFor(f.qid), f]));
+    for (const r of rows) assert.deepEqual({ level: r.level, reach: r.reach }, foodTags(byQid.get(r.answerId)!));
     assert.equal(answerIdFor("Q1"), "food-Q1");
   });
 
-  it("plays Normal from everyday and common foods; Food nerd adds the rare ones", () => {
+  it("plays Easy and Medium food in Mix, and each level on its own", () => {
     const foods = foodsFor(90);
-    const items: Item[] = foods.map((f) => ({ id: f.qid, answerId: f.qid, facets: facetsOf(f), rating: 1500 }));
-    const normal = poolFor(items, food, { facets: {}, level: "normal", count: 10 });
+    const items: Item[] = foods.map((f) => ({ id: f.qid, answerId: f.qid, facets: { ...facetsOf(f), level: [foodTags(f).level], reach: [foodTags(f).reach] }, rating: 1500 }));
+    const mix = poolFor(items, food, { facets: {}, level: "mix", count: 10 });
     const hard = poolFor(items, food, { facets: {}, level: "hard", count: 10 });
     const easy = poolFor(items, food, { facets: {}, level: "easy", count: 10 });
-    assert.equal(hard.length, 90);
-    assert.equal(normal.length, 60);
+    assert.equal(mix.length, 60);
     assert.equal(easy.length, 30);
-    assert.ok(normal.every((x) => x.facets.tier[0] !== "rare"));
+    assert.equal(hard.length, 30);
+    assert.ok(mix.every((x) => x.facets.level[0] !== "hard"));
     const daily = dailyRound(items, food, 9);
     assert.equal(daily.length, 10);
-    assert.ok(daily.every((x) => x.facets.tier[0] !== "rare"));
+    assert.ok(daily.every((x) => x.facets.level[0] !== "hard" && x.facets.reach[0] === "global"));
     // A spread: no more than three from one theme.
     const perTheme = new Map<string, number>();
     for (const x of daily) perTheme.set(x.facets.theme[0], (perTheme.get(x.facets.theme[0]) ?? 0) + 1);
@@ -192,8 +198,9 @@ describe("food library", () => {
   });
 
   it("filters by cuisine", () => {
-    const items: Item[] = foodsFor(90).map((f) => ({ id: f.qid, answerId: f.qid, facets: facetsOf(f), rating: 1500 }));
-    const japanese = poolFor(items, food, parseChoice(food, new URLSearchParams("cuisine=japanese&level=hard")));
+    const items: Item[] = foodsFor(90).map((f) => ({ id: f.qid, answerId: f.qid, facets: { ...facetsOf(f), level: [foodTags(f).level], reach: [foodTags(f).reach] }, rating: 1500 }));
+    // Every level once a filter is picked.
+    const japanese = poolFor(items, food, parseChoice(food, new URLSearchParams("cuisine=japanese")));
     assert.equal(japanese.length, 30);
   });
 });

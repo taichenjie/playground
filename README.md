@@ -51,14 +51,17 @@ photo's credit is stored in `src/features/whos-that/faces.json` and shown in
 the game. People come from two lists:
 
 - `scripts/faces-roster.ts`: hand-picked people (English Wikipedia titles).
-  They count as known worldwide, so they play in the Daily Ten.
 - `scripts/people-import.json`: whole niches pulled from Wikidata by
   `npm run people:import`, using the niche list in `scripts/people-niches.ts`
   (everyone who played in a league, members of K-pop groups, singers from a
   country, YouTubers…), ranked by fame (the number of language Wikipedias
-  with an article on them). Imported people only appear in unfiltered play
-  (the Daily Ten) if they have at least 50 language Wikipedias (15 for
-  YouTubers); any filter shows everyone who matches.
+  with an article on them).
+
+Both lists get the same level from fame: 100+ language Wikipedias is Easy,
+50+ Medium, the rest Hard. People with fewer than 40 are tagged with their
+home region instead of Global. Unfiltered play (Mix and the Daily Ten) uses
+Easy and Medium only; any filter shows everyone who matches (see Levels and
+regions under Guess engine).
 
 Every import leaves out people under 18, people without a known birth date,
 and adult-film performers. Each niche's Wikidata ids are checked against
@@ -110,10 +113,11 @@ replaced photo gets a new key.
 Each country is played as a ladder of four photos, hardest first: a street
 or nature scene, then food or culture, then a landmark, then its flag, map or
 banknote. A new photo joins every 6 seconds (or sooner with "Next photo"), and
-the earlier you answer the more it scores (250, 190, 140, 100). Normal, Easy
-and the Daily Ten use the 50 well-known countries in
-`src/features/country/countries.ts`; "Geography nerd" plays all 197. Easy also
-shows the continent with the last photo.
+the earlier you answer the more it scores (250, 190, 140, 100). Mix and the
+Daily Ten use the 50 well-known countries in
+`src/features/country/countries.ts` (20 of them Easy, the rest Medium);
+"Geography nerd" (Hard) plays the other 147, and picking a continent plays all
+of its countries. Easy also shows the continent with the last photo.
 
 1. `npm run countries` (or `npm run countries -- JP FR` for some, `-- --known`
    for the 50 well-known, `-- --dry-run` to preview) finds photos through
@@ -136,7 +140,8 @@ Each photo starts 4.5× zoomed in on its most detailed patch and pulls back in
 four steps over 20 seconds (or sooner with "Zoom out"); the closer the view you
 answer on, the more it scores (250, 190, 140, 100). The 1,275 objects live in
 `src/features/object/objects.ts` with their other names, in 36 categories and 6
-themes (`categories.ts`). Easy plays everyday things, Hard odd ones, Normal both.
+themes (`categories.ts`). The first 8 everyday things of each category are
+Easy, the other everyday things Medium and the odd ones Hard.
 
 1. `npm run objects` (or `npm run objects -- kitchen tools` for some categories,
    `-- --limit 20` for a few, `-- --dry-run` to preview, `-- --titles` to check
@@ -193,8 +198,8 @@ The tag a hint gives and the reveal shows is the food's category alone
 
 Filters: eight type themes (Dishes; Snacks & bites; Desserts & sweets;
 Drinks; Fruits; Vegetables & herbs; Spices, sauces & ingredients; Seafood &
-meat cuts) that open to 48 categories, plus cuisine. Easy plays everyday food,
-Normal and the Daily Ten everyday and well-known food, "Food nerd" everything.
+meat cuts) that open to 48 categories, plus cuisine. Levels come from fame
+(see Levels and regions below); Hard is called "Food nerd".
 
 1. `npm run foods:import` reads `scripts/food-catalog.ts` (which Wikidata
    classes feed each category, how many to keep) and writes
@@ -224,8 +229,8 @@ that's uncovered tile by tile (never stretched, blurred or recoloured). You
 type the brand or team; nicknames count. Six themes (Food & drink, Fashion &
 beauty, Tech & gadgets, Cars & travel, Shops & services, Sports teams) open to
 26 categories, plus region (Japanese, South Korean, American, European,
-Southeast Asian), league and "products only / logos only". Easy plays global
-giants, Normal and the Daily Ten well-known brands, "Brand nerd" everything.
+Southeast Asian), league and "products only / logos only". Levels come from
+fame (see Levels and regions below); Hard is called "Brand nerd".
 
 Image rules (cj, 2026-12-02): no alcohol or tobacco brands; logos and crests
 only from Wikimedia Commons, which keeps only logos that are freely licensed
@@ -396,12 +401,20 @@ Code lives in `src/lib/guess/`:
 
 - `judge.ts`: typed-answer checking with typo tolerance.
 - `scoring.ts`: speed tiers and points.
-- `filters.ts`: facet filters (values OR'd within a facet, facets AND'd) and difficulty that is relative to the filtered pool.
+- `filters.ts`: facet filters (values OR'd within a facet, facets AND'd).
+- `levels.ts`: picture levels (Easy, Medium, Hard) and region tags.
 - `rating.ts`: per-photo difficulty ratings. They start from fame, then learn from every correct answer and miss.
 - `quality.ts`: automatic photo checks.
 - `db.ts`: the library database, including per-niche ratings.
 
 **Sections.** A Guess section is a setup in `src/features/guess/setups.ts`: which part of the library it plays, its filters, how a round is spread out (caps such as "at most three singers"), how the photo is revealed, and its wording. Everything else is shared in `src/features/guess/`: the hub at `/guess`, one page per section at `/guess/<slug>` with its Daily Ten (own streak per section) and free play with combinable filters, the play screen, the results page and challenge links. `logic.ts` holds the pure rules (tested in `logic.test.ts`) and `server.ts` the server side behind `/api/guess/*`. Old Who's That? links redirect (see `next.config.ts`).
+
+**Levels and regions.** Every picture in every topic has one level, Easy, Medium or Hard, and one region tag: Global (known around the world) or the region it's mostly known in (Americas, Europe, Asia, Africa, Oceania). The starting rules for every topic are in `src/features/guess/levels.ts`: fame cut points for Faces, Animal, Food and Brand; the photo kind for Country (a flag is the country's own level, a dish one step harder, a street scene two); the order of each category's list for Object. Each picture's tags are stored in the database (`level` and `reach` on `clues`).
+
+- **Play.** The difficulty choice is Mix (the default), Easy, Medium or Hard. Easy, Medium and Hard play only that level. Mix plays Easy and Medium until the player picks any filter, which opens every level. With no filter picked, a round also leans to the player's home region (from the browser's time zone, never stored or put in links): Global pictures plus their own region's. Region themes (Korea, Japanese food…) are ordinary filters. A narrowing that would leave fewer than 30 answers is skipped, so small sections still fill their rounds.
+- **Daily.** With no filters and no home region, the Daily Ten is Easy and Medium Global pictures. The site-wide Daily (to come) may use only landmark, flag and map photos from Guess the Country (`DAILY_COUNTRY_KINDS`).
+- **Hand checks.** `src/features/guess/levels.json` (committed) holds hand-checked tags by answer id; they win over the rules. While `npm run dev` runs, http://localhost:3000/guess/review/levels shows the Faces that start Easy or Medium, best known first, ten at a time, sized for a phone (open it from a phone on the same Wi-Fi at the laptop's local address, port 3000). Save a batch to mark it checked; the Checked tab can undo.
+- **Later.** Once there are real plays, how often people get a picture right (its rating, in `rating.ts`) can move it up or down a level.
 
 **Challenge links.** A free-play or challenge result can be sent as a link that carries the filters, the exact clue ids (photo ids, which don't give the answers away) and the sender's score, e.g. `/guess/athlete?sport=Football&vs=id1.id2…&beat=1840`. Nothing is stored on a server.
 

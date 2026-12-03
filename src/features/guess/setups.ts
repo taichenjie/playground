@@ -59,12 +59,6 @@ export type GuessSetup = {
   /** What every round in this section is limited to, before the player's filters. */
   base: FacetFilter;
   /**
-   * Extra limits while the player hasn't picked any filter (the Daily Ten,
-   * and free play's "Everyone"): only people known well beyond their own
-   * country or niche. Picking any filter shows everyone who matches it.
-   */
-  unfiltered?: FacetFilter;
-  /**
    * Limits while one facet is left unpicked, whatever else is picked. Guess
    * the Animal plays grown animals unless "Baby animals" is picked, and dog
    * and cat breeds only when their category is.
@@ -87,12 +81,8 @@ export type GuessSetup = {
    * filtered that facet themselves.
    */
   caps: { facet: string; max: number }[];
-  /**
-   * Fixed difficulty pools instead of the relative ones (see poolFor): each
-   * level adds its own filter. Guess the Country's Normal is the best-known
-   * countries and Hard is every country.
-   */
-  levels?: (LevelSetup & { filter: FacetFilter })[];
+  /** The section's own words for a difficulty choice (Guess the Country's Hard is "Geography nerd"). Every section has the same four (see LEVELS). */
+  levelLabels?: Partial<Record<Level, Partial<Omit<LevelSetup, "id">>>>;
   clue: {
     kind: "photo";
     /** How the photo comes into view (see revealFrame). */
@@ -162,7 +152,6 @@ const ROLE_ONE: Record<string, string> = {
 
 const region: FacetSetup = { id: "region", label: "Region", anyLabel: "Worldwide", options: REGIONS };
 const era: FacetSetup = { id: "era", label: "Era", anyLabel: "Any era", options: ERAS };
-const worldwide: FacetFilter = { reach: ["global"] };
 const gender: FacetSetup = {
   id: "gender",
   label: "Gender",
@@ -203,7 +192,6 @@ export const SETUPS: Record<GuessSlug, GuessSetup> = {
     bg: "bg-music",
     library: "people",
     base: { category: ROLES.map((r) => r.id) },
-    unfiltered: worldwide,
     facets: [
       { id: "category", label: "Role", anyLabel: "All roles", options: ROLES },
       region,
@@ -236,7 +224,6 @@ export const SETUPS: Record<GuessSlug, GuessSetup> = {
     bg: "bg-sports",
     library: "people",
     base: { category: ["athletes"] },
-    unfiltered: worldwide,
     facets: [
       { id: "sport", label: "Sport", anyLabel: "All sports" },
       { id: "league", label: "League", anyLabel: "Any league", top: 12 },
@@ -270,8 +257,6 @@ export const SETUPS: Record<GuessSlug, GuessSetup> = {
     bg: "bg-faces",
     library: "people",
     base: { category: ["creators"] },
-    // A smaller library: the Daily Ten draws from creators known well beyond their own country.
-    unfiltered: { reach: ["wide"] },
     facets: [region, gender, era],
     caps: [{ facet: "region", max: 5 }],
     clue: { ...PHOTO, noun: "creator" },
@@ -296,11 +281,12 @@ export const SETUPS: Record<GuessSlug, GuessSetup> = {
     facets: [{ id: "continent", label: "Continent", anyLabel: "Whole world", options: CONTINENTS }],
     allLabel: "Whole world",
     caps: [{ facet: "continent", max: 4 }],
-    levels: [
-      { id: "easy", label: "Easy", note: "Well-known countries; the continent shows with the last photo", filter: { tier: ["known"] } },
-      { id: "normal", label: "Normal", note: "The 50 best-known countries", filter: { tier: ["known"] } },
-      { id: "hard", label: "Geography nerd", note: "Every country in the world, the little-known ones too", filter: {} },
-    ],
+    levelLabels: {
+      mix: { note: "The 50 best-known countries; every country once you pick a continent" },
+      easy: { note: "Countries everyone knows; the continent shows with the last photo" },
+      medium: { note: "The rest of the 50 best-known countries" },
+      hard: { label: "Geography nerd", note: "The little-known countries" },
+    },
     clue: {
       kind: "photo",
       reveal: "ladder",
@@ -359,11 +345,10 @@ export const SETUPS: Record<GuessSlug, GuessSetup> = {
     ],
     allLabel: "Everything",
     caps: [{ facet: "category", max: 3 }],
-    levels: [
-      { id: "easy", label: "Easy", note: "Everyday things you’d find at home, work or school", filter: { tier: ["everyday"] } },
-      { id: "normal", label: "Normal", note: "Everyday things and odd ones", filter: {} },
-      { id: "hard", label: "Hard", note: "Odd things only: specialist tools, old gadgets, rare kit", filter: { tier: ["odd"] } },
-    ],
+    levelLabels: {
+      easy: { note: "Everyday things you’d find at home, work or school" },
+      hard: { note: "Odd things: specialist tools, old gadgets, rare kit" },
+    },
     clue: {
       kind: "photo",
       reveal: "zoom",
@@ -404,7 +389,7 @@ export const SETUPS: Record<GuessSlug, GuessSetup> = {
         id: "photo",
         label: "Photos",
         anyLabel: "Grown-ups",
-        // Left unpicked, grown animals only (see `unfiltered`).
+        // Left unpicked, grown animals only (see `whileUnpicked`).
         options: [{ id: "baby", label: "Baby animals", note: "Cubs, chicks, calves and more" }],
       },
     ],
@@ -485,11 +470,10 @@ export const SETUPS: Record<GuessSlug, GuessSetup> = {
       { facet: "theme", max: 3 },
       { facet: "category", max: 2 },
     ],
-    levels: [
-      { id: "easy", label: "Easy", note: "Everyday food most people know", filter: { tier: ["everyday"] } },
-      { id: "normal", label: "Normal", note: "Everyday and well-known food", filter: { tier: ["everyday", "common"] } },
-      { id: "hard", label: "Food nerd", note: "Everything, rare dishes and ingredients too", filter: {} },
-    ],
+    levelLabels: {
+      easy: { note: "Everyday food most people know" },
+      hard: { label: "Food nerd", note: "Rare dishes and ingredients" },
+    },
     clue: {
       kind: "photo",
       reveal: "instant",
@@ -554,11 +538,10 @@ export const SETUPS: Record<GuessSlug, GuessSetup> = {
       { facet: "theme", max: 4 },
       { facet: "category", max: 2 },
     ],
-    levels: [
-      { id: "easy", label: "Easy", note: "Global giants everyone knows", filter: { tier: ["everyday"] } },
-      { id: "normal", label: "Normal", note: "Well-known brands and teams", filter: { tier: ["everyday", "common"] } },
-      { id: "hard", label: "Brand nerd", note: "Everything, regional and niche brands too", filter: {} },
-    ],
+    levelLabels: {
+      easy: { note: "Global giants everyone knows" },
+      hard: { label: "Brand nerd", note: "Regional and niche brands and teams" },
+    },
     clue: {
       kind: "photo",
       reveal: "zoom",

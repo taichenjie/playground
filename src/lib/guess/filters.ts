@@ -13,7 +13,12 @@ export type Facets = Record<string, string[]>;
 /** Facet name → accepted values. A facet left out (or empty) doesn't filter. */
 export type FacetFilter = Record<string, string[]>;
 
-export type Level = "easy" | "normal" | "hard";
+/**
+ * The difficulty a player picks: one level of pictures (see levels.ts), or
+ * "mix", the default: Easy and Medium pictures, and every level once a
+ * filter is picked.
+ */
+export type Level = "mix" | "easy" | "medium" | "hard";
 
 export function matchesFilter(facets: Facets, filter: FacetFilter): boolean {
   for (const [facet, wanted] of Object.entries(filter)) {
@@ -27,17 +32,6 @@ export function matchesFilter(facets: Facets, filter: FacetFilter): boolean {
 /** The filter without one facet, for counting what each of that facet's choices would give. */
 export const without = (filter: FacetFilter, facet: string): FacetFilter =>
   Object.fromEntries(Object.entries(filter).filter(([k]) => k !== facet));
-
-/**
- * Difficulty is relative to the pool the filters leave: Easy is the
- * lowest-rated third, Hard the highest-rated half, Normal everything. So a
- * niche pool (one anime, one club) still has its own easy and hard ends.
- */
-export function byLevel<T extends { id: string; rating: number }>(pool: T[], level: Level): T[] {
-  if (level === "normal") return pool;
-  const sorted = [...pool].sort((a, b) => a.rating - b.rating || a.id.localeCompare(b.id));
-  return level === "easy" ? sorted.slice(0, Math.ceil(sorted.length / 3)) : sorted.slice(Math.floor(sorted.length / 2));
-}
 
 /** Counts of answers per value of one facet, among those matching the other filters. */
 export function facetCounts<T extends { facets: Facets; answerId: string }>(items: T[], filter: FacetFilter, facet: string): Record<string, number> {

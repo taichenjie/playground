@@ -5,8 +5,9 @@
  *            accepted spellings and a fame score
  *   facets   filter tags per answer, several values allowed per facet
  *            (sport = Football; team = Barcelona, Inter Miami, Argentina)
- *   clues    the photos shown for an answer, each with its own difficulty
- *            rating, automatic quality results and review status
+ *   clues    the photos shown for an answer, each with its level (Easy,
+ *            Medium, Hard) and region tag (see levels.ts), its own learned
+ *            difficulty rating, automatic quality results and review status
  *   plays    one row per answered clue, so ratings can be recomputed, with
  *            the niche it was played in (the section and its filters)
  *   niche_ratings  a clue's rating inside one niche ("athlete?sport=Football"),
@@ -22,6 +23,7 @@ import { dirname } from "node:path";
 import type { Facets, FacetFilter } from "./filters.ts";
 import { without } from "./filters.ts";
 import { playScore, priorRating, updateRating } from "./rating.ts";
+import type { PictureLevel, Reach } from "./levels.ts";
 
 export type Db = DatabaseSync;
 
@@ -61,6 +63,8 @@ CREATE TABLE IF NOT EXISTS clues (
   height INTEGER,
   quality TEXT NOT NULL DEFAULT '{}',
   focus TEXT,
+  level TEXT NOT NULL DEFAULT 'medium',
+  reach TEXT NOT NULL DEFAULT 'global',
   status TEXT NOT NULL DEFAULT 'pending',
   rating REAL NOT NULL,
   plays INTEGER NOT NULL DEFAULT 0,
@@ -100,6 +104,12 @@ export function openDb(path: string): Db {
   // ...and before zoom reveals: add the focus point to their clues.
   const clueCols = db.prepare("PRAGMA table_info(clues)").all() as { name: string }[];
   if (!clueCols.some((c) => c.name === "focus")) db.exec("ALTER TABLE clues ADD COLUMN focus TEXT");
+  // ...and before picture levels and region tags.
+  if (!clueCols.some((c) => c.name === "level")) {
+    db.exec("ALTER TABLE clues ADD COLUMN level TEXT NOT NULL DEFAULT 'medium'; ALTER TABLE clues ADD COLUMN reach TEXT NOT NULL DEFAULT 'global'");
+    // Every section must sync again to fill them in.
+    db.exec("DELETE FROM meta WHERE key LIKE '%:source'");
+  }
   return db;
 }
 
@@ -132,6 +142,9 @@ export type ClueInput = {
   height?: number | null;
   /** For a zoom reveal: where the zoom starts, [x, y] as fractions of the photo (see Focus in src/features/guess/logic.ts). */
   focus?: [number, number] | null;
+  /** Easy, Medium or Hard, and where the picture is known (see levels.ts). Updated on every sync; Medium and Global if left out. */
+  level?: PictureLevel;
+  reach?: Reach;
   /** Starting rating for a new clue (see priorRating); ignored once the clue exists. */
   prior: number;
   /**
@@ -143,10 +156,10 @@ export type ClueInput = {
 
 export function upsertClue(db: Db, c: ClueInput) {
   db.prepare(
-    `INSERT INTO clues (id, answer_id, kind, media, credit, width, height, focus, status, rating) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO clues (id, answer_id, kind, media, credit, width, height, focus, level, reach, status, rating) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET answer_id = excluded.answer_id, kind = excluded.kind, media = excluded.media,
        credit = excluded.credit, width = COALESCE(excluded.width, clues.width), height = COALESCE(excluded.height, clues.height),
-       focus = excluded.focus`,
+       focus = excluded.focus, level = excluded.level, reach = excluded.reach`,
   ).run(
     c.id,
     c.answerId,
@@ -156,6 +169,8 @@ export function upsertClue(db: Db, c: ClueInput) {
     c.width ?? null,
     c.height ?? null,
     c.focus ? JSON.stringify(c.focus) : null,
+    c.level ?? "medium",
+    c.reach ?? "global",
     c.reviewed ?? "pending",
     c.prior,
   );
@@ -195,6 +210,9 @@ export type ClueRow = {
   plays: number;
   /** What the photo shows, where a section sorts its photos ("street", "flag"…); "photo" otherwise. */
   kind: string;
+  /** Its automatic level and region tag; a hand check can override them (see src/features/guess/levels.ts). */
+  level: PictureLevel;
+  reach: Reach;
   media: string;
   credit: unknown;
   facets: Facets;
@@ -231,7 +249,7 @@ export function queryClues(db: Db, section: string, filter: FacetFilter = {}): C
   const f = filterSql(filter);
   const rows = db
     .prepare(
-      `SELECT c.id AS clueId, c.answer_id AS answerId, a.name, a.aliases, a.fame, c.rating, c.plays, c.kind, c.media, c.credit, c.focus
+      `SELECT c.id AS clueId, c.answer_id AS answerId, a.name, a.aliases, a.fame, c.rating, c.plays, c.kind, c.level, c.reach, c.media, c.credit, c.focus
        FROM clues c JOIN answers a ON a.id = c.answer_id
        WHERE a.section = ? AND ${PLAYABLE_SQL}${f.sql}
        ORDER BY c.id`,
@@ -277,7 +295,7 @@ export function countByFacet(db: Db, section: string, filter: FacetFilter, facet
 export function getClue(db: Db, clueId: string): ClueRow | null {
   const r = db
     .prepare(
-      `SELECT c.id AS clueId, c.answer_id AS answerId, a.name, a.aliases, a.fame, c.rating, c.plays, c.kind, c.media, c.credit, c.focus
+      `SELECT c.id AS clueId, c.answer_id AS answerId, a.name, a.aliases, a.fame, c.rating, c.plays, c.kind, c.level, c.reach, c.media, c.credit, c.focus
        FROM clues c JOIN answers a ON a.id = c.answer_id WHERE c.id = ?`,
     )
     .get(clueId) as RawClue | undefined;
