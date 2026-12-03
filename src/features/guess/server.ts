@@ -16,6 +16,9 @@ import allAnimals from "@/features/animal/animals.json";
 import allAnimalPhotos from "@/features/animal/photos.json";
 import { syncAnimals } from "@/features/animal/library";
 import type { Animal, AnimalPhoto } from "@/features/animal/logic";
+import brandImport from "@/features/brand/brands.json";
+import allBrandPhotos from "@/features/brand/photos.json";
+import { syncBrands, type BrandPhoto, type ImportedBrand } from "@/features/brand/library";
 import allObjectPhotos from "@/features/object/photos.json";
 import { syncObjects, type ObjectPhoto } from "@/features/object/library";
 import allFaces from "@/features/whos-that/faces.json";
@@ -102,6 +105,17 @@ export function objectPhotos(): ObjectPhoto[] {
   return objectCache.photos;
 }
 
+const BRAND_FILE = join(process.cwd(), "src", "features", "brand", "photos.json");
+let brandCache: { mtime: number; photos: BrandPhoto[] } | null = null;
+
+/** Guess the Brand's product photos and logos: bundled in production, read from disk while developing. */
+export function brandPhotos(): BrandPhoto[] {
+  if (!dev) return allBrandPhotos as unknown as BrandPhoto[];
+  const mtime = statSync(BRAND_FILE).mtimeMs;
+  if (brandCache?.mtime !== mtime) brandCache = { mtime, photos: JSON.parse(readFileSync(BRAND_FILE, "utf8")) };
+  return brandCache.photos;
+}
+
 const ANIMAL_FILE = join(process.cwd(), "src", "features", "animal", "photos.json");
 let animalCache: { mtime: number; photos: AnimalPhoto[] } | null = null;
 
@@ -122,11 +136,12 @@ export function libraryDb(): Db {
   syncObjects(g.__guessDb, objectPhotos());
   syncAnimals(g.__guessDb, allAnimals as Animal[], animalPhotos());
   syncFoods(g.__guessDb, foodImport as unknown as ImportedFood[], foodPhotos());
+  syncBrands(g.__guessDb, brandImport as unknown as ImportedBrand[], brandPhotos());
   return g.__guessDb;
 }
 const db = () => libraryDb();
 
-type PlayItem = Item & { image: string; focus?: Focus };
+type PlayItem = Item & { image: string; focus?: Focus; tiles?: true };
 /** A ladder section's answer: its playable photos, to build ladders from. */
 type LadderItem = Item & { photos: { id: string; answerId: string; kind: string; image: string; rating: number }[] };
 
@@ -149,6 +164,7 @@ function playable(setup: GuessSetup, niche: string): PlayItem[] {
       image: r.media,
       rating: contextualRating(r.rating, local.get(r.clueId)),
       ...(r.focus ? { focus: r.focus } : {}),
+      ...(r.kind === "logo" ? { tiles: true as const } : {}),
     }));
   }
   return storedFaces()
@@ -157,7 +173,7 @@ function playable(setup: GuessSetup, niche: string): PlayItem[] {
     .filter((x) => Object.entries(setup.base).every(([k, v]) => v.some((value) => x.facets[k]?.includes(value))));
 }
 
-const hide = (x: PlayItem): Hidden => ({ id: x.id, image: x.image, ...(x.focus ? { focus: x.focus } : {}) });
+const hide = (x: PlayItem): Hidden => ({ id: x.id, image: x.image, ...(x.focus ? { focus: x.focus } : {}), ...(x.tiles ? { tiles: true } : {}) });
 
 /**
  * A ladder section's answers, one item each, with their playable photos. An
@@ -265,7 +281,7 @@ function clue(setup: GuessSetup, clueId: string): ClueRow | null {
 
 /** A clue's answer and credits. A ladder's id brings all its photos, each with its own credit. */
 function revealed(setup: GuessSetup, r: ClueRow, id = r.clueId): Revealed {
-  const out: Revealed = { id, image: r.media, name: r.name, tag: setup.tag(r.facets), credit: r.credit as Revealed["credit"], ...(r.focus ? { focus: r.focus } : {}) };
+  const out: Revealed = { id, image: r.media, name: r.name, tag: setup.tag(r.facets), credit: r.credit as Revealed["credit"], ...(r.focus ? { focus: r.focus } : {}), ...(r.kind === "logo" ? { tiles: true as const } : {}) };
   if (!setup.clue.ladder) return out;
   const steps = ladderPhotoIds(id).flatMap((x) => {
     const p = getClue(db(), x);
