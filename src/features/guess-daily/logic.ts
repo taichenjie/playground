@@ -19,7 +19,7 @@ export type Topic = "face" | "country" | "food" | "animal" | "object" | "brand" 
  * yet (it comes with the Faces and Car phase), so it sits out until then.
  */
 export const TOPICS: { id: Topic; label: string; sections: string[] }[] = [
-  { id: "face", label: "Face", sections: ["celebrity", "athlete", "youtuber"] },
+  { id: "face", label: "Face", sections: ["faces"] },
   { id: "country", label: "Country", sections: ["country"] },
   { id: "food", label: "Food", sections: ["food"] },
   { id: "animal", label: "Animal", sections: ["animal"] },

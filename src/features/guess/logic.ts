@@ -8,7 +8,7 @@ import { mulberry32 } from "../../lib/daily.ts";
 import { facetCounts, matchesFilter, type FacetFilter, type Facets, type Level } from "../../lib/guess/filters.ts";
 import { isReach, type Reach } from "../../lib/guess/levels.ts";
 import { ROUND, ROUND_CHOICES, SECONDS } from "../../lib/guess/scoring.ts";
-import type { FacetOption, GuessSetup } from "./setups.ts";
+import type { FacetOption, GuessSetup, ThemeSetup } from "./setups.ts";
 
 export type { Level };
 
@@ -259,7 +259,7 @@ export function searchOptions(setup: GuessSetup, text: string, counts: Record<st
   const out: { o: PickOption; score: number }[] = [];
   for (const f of setup.facets) {
     for (const o of optionsFor(setup, f.id, counts[f.id])) {
-      const theme = setup.themes?.find((t) => t.facet === f.id && t.values.includes(o.id))?.label ?? "";
+      const theme = themeOf(setup, f.id, o.id)?.label ?? "";
       const label = fold(o.label).split(" ");
       const rest = fold(`${o.note ?? ""} ${theme} ${f.label}`).split(" ");
       let score = 0;
@@ -288,8 +288,17 @@ export function quickPicksFor(setup: GuessSetup, day: number, n = 4, shift = 0) 
   return Array.from({ length: n }, (_, i) => all[(start + i) % all.length]);
 }
 
+/** A theme's chips as facet and value: "sport=Tennis" names another facet than the theme's own. */
+export function themeChips(theme: ThemeSetup): { facet: string; value: string }[] {
+  return theme.values.map((v) => {
+    const at = v.indexOf("=");
+    return at < 0 ? { facet: theme.facet, value: v } : { facet: v.slice(0, at), value: v.slice(at + 1) };
+  });
+}
+
 /** The theme a facet value belongs to, if any. */
-export const themeOf = (setup: GuessSetup, facet: string, value: string) => setup.themes?.find((t) => t.facet === facet && t.values.includes(value));
+export const themeOf = (setup: GuessSetup, facet: string, value: string) =>
+  setup.themes?.find((t) => themeChips(t).some((c) => c.facet === facet && c.value === value));
 
 /* ---------- Challenge links ---------- */
 

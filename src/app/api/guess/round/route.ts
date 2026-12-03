@@ -4,9 +4,9 @@ import { setupFor } from "@/features/guess/setups";
 
 /**
  * POST /api/guess/round
- *   { section: "athlete", mode: "daily", day: 12 }                              today's shared ten
- *   { section: "athlete", mode: "free", query: "sport=Football", seen: [...] }  a fresh random ten
- *   { section: "athlete", mode: "challenge", query: "sport=Football&vs=a.b.c" } a challenge link's exact set
+ *   { section: "faces", mode: "daily", day: 12 }                              today's shared ten
+ *   { section: "faces", mode: "free", query: "sport=Football", seen: [...] }  a fresh random ten
+ *   { section: "faces", mode: "challenge", query: "sport=Football&vs=a.b.c" } a challenge link's exact set
  * Free play with `answer: "pick"`, or a challenge whose query has `ans=pick`,
  * also gives each clue four names to pick from (`options`).
  * Returns photo keys only. Daily days more than one away from the server's

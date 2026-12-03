@@ -4,7 +4,7 @@ import { roomRound } from "@/features/guess/server";
 import { plural, setupFor } from "@/features/guess/setups";
 
 /**
- * POST /api/guess/room  { section: "athlete", query: "sport=Football" }  → { code }
+ * POST /api/guess/room  { section: "faces", query: "sport=Football" }  → { code }
  * Makes a live room: picks its photos here (the answers live in this
  * server's database) and hands them to the rooms server, which phones then
  * join by code. The rooms server only accepts rooms from this server.

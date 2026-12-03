@@ -48,7 +48,7 @@ export const sections: Section[] = [
     href: "/guess",
     tagline: "See it. Name it. Faster than anyone.",
     description:
-      "Name the celebrity, athlete or YouTuber before the photo comes into focus. Every section has its own Daily Ten and streak, plus free play where you mix any filters you like, down to the smallest niche.",
+      "Name the face, the country, the dish, the animal, the object or the brand before the picture comes into focus. Every section has its own Daily Ten and streak, plus free play where you mix any filters you like, down to the smallest niche.",
     planned: [
       {
         name: "Pixiq Daily",
@@ -107,7 +107,7 @@ export const sections: Section[] = [
       { name: "Four by Four", blurb: "Sixteen music & TV names, four hidden groups.", href: "/music-tv/four-by-four" },
       { name: "Guess the show", blurb: "Identify a series from plot clues." },
       { name: "Release order", blurb: "Put an artist's albums in chronological order." },
-      { name: "Guess the Celebrity", blurb: "Singers, actors and TV faces against the clock. Part of Guess.", href: "/guess/celebrity" },
+      { name: "Guess the Face: Celebrities", blurb: "Singers, actors and TV faces against the clock. Part of Guess.", href: "/guess/faces?category=actors,comedians,public,singers" },
     ],
     accent: { bg: "bg-music", text: "text-music", hex: "#ff7eb6" },
   },
@@ -125,7 +125,7 @@ export const sections: Section[] = [
       { name: "Player grid", blurb: "Fill each cell with a player matching both criteria." },
       { name: "Club connections", blurb: "Find what four clubs or teams have in common." },
       { name: "Stat line", blurb: "Identify a player from a single season’s numbers." },
-      { name: "Guess the Athlete", blurb: "Name the sports star from their photo. Part of Guess.", href: "/guess/athlete" },
+      { name: "Guess the Face: Athletes", blurb: "Name the sports star from their photo. Part of Guess.", href: "/guess/faces?category=athletes" },
     ],
     accent: { bg: "bg-sports", text: "text-sports", hex: "#3dd68c" },
   },

@@ -13,7 +13,7 @@ import { CATEGORIES as ANIMAL_CATEGORIES, REGIONS as ANIMAL_REGIONS, THEMES as A
 import { CATEGORIES, THEMES as OBJECT_THEMES, categoryLabel } from "../object/categories.ts";
 import type { LadderSetup, LevelSetup, RevealKind, ZoomSetup } from "./logic.ts";
 
-export type GuessSlug = "celebrity" | "athlete" | "youtuber" | "country" | "object" | "animal" | "food" | "brand";
+export type GuessSlug = "faces" | "country" | "object" | "animal" | "food" | "brand";
 import { CUISINES, FOOD_CATEGORIES, PICKER_THEMES, foodTag } from "../food/categories.ts";
 import { BRAND_CATEGORIES, BRAND_REGIONS, LEAGUE_OPTIONS, PICKER_THEMES as BRAND_THEMES, brandTag } from "../brand/categories.ts";
 
@@ -34,11 +34,16 @@ export type FacetSetup = {
   top?: number;
   /** Library values in name order ("1990s", "2000s"…) instead of most common first. */
   byName?: boolean;
+  /** In the themed picker, reached only through search and themes (no row of chips of its own). */
+  searchOnly?: boolean;
 };
 
 /**
  * A theme in the picker: an icon card that opens to a group of one facet's
  * values (Guess the Object's "Home" opens to Kitchen, Bathroom, Furniture…).
+ * A value written "facet=value" belongs to another facet, so a theme can mix
+ * facets (Faces' "Athletes" opens to All athletes, Football, Tennis…). A
+ * theme with a single value is a switch: tapping it picks that value.
  */
 export type ThemeSetup = { id: string; label: string; icon: string; facet: string; values: string[] };
 
@@ -47,7 +52,7 @@ export type QuickPick = { label: string; query: string };
 
 export type GuessSetup = {
   slug: GuessSlug;
-  /** Full name, e.g. "Guess the Athlete". */
+  /** Full name, e.g. "Guess the Face". */
   name: string;
   /** Short name for chips and the hub. */
   short: string;
@@ -134,12 +139,20 @@ export const ERAS: FacetOption[] = [
   { id: "now", label: "Now", note: `Born after ${LEGEND_BORN}` },
 ];
 
-export const ROLES: FacetOption[] = [
-  { id: "singers", label: "Singers" },
+/** Who a face is: Faces' three themes are Athletes, Celebrities (the four middle roles) and Creators. */
+export const WHO: FacetOption[] = [
+  { id: "athletes", label: "Athletes", note: "Footballers, NBA stars, tennis greats, drivers and more" },
+  { id: "singers", label: "Singers", note: "Including K-pop idols and bands" },
   { id: "actors", label: "Actors" },
   { id: "comedians", label: "Comedians & TV" },
   { id: "public", label: "Public figures", note: "Leaders, founders and household names" },
+  { id: "creators", label: "Creators", note: "YouTubers, streamers and internet personalities" },
 ];
+const CELEBRITY_ROLES = ["singers", "actors", "comedians", "public"];
+
+/** The sports and music genres the Faces themes open to; the rest are a search away. */
+const TOP_SPORTS = ["Football", "Basketball", "Tennis", "American football", "Baseball", "Ice hockey", "Cricket", "Motor racing", "Combat sports", "Athletics"];
+const TOP_GENRES = ["Pop", "K-pop", "Hip hop", "R&B & soul", "Rock", "Latin", "J-pop", "C-pop", "Country & folk", "Dance & electronic", "Indian"];
 
 const ROLE_ONE: Record<string, string> = {
   singers: "Singer",
@@ -184,89 +197,72 @@ export const CONTINENTS: FacetOption[] = [
 export const continentLabel = (id: string | undefined) => CONTINENTS.find((c) => c.id === id)?.label ?? "Somewhere";
 
 export const SETUPS: Record<GuessSlug, GuessSetup> = {
-  celebrity: {
-    slug: "celebrity",
-    name: "Guess the Celebrity",
-    short: "Celebrity",
-    blurb: "Singers, K-pop idols, actors, TV faces and public figures. The photo sharpens as the clock runs down.",
+  faces: {
+    slug: "faces",
+    name: "Guess the Face",
+    short: "Faces",
+    blurb: "Athletes, celebrities and creators: footballers, NBA stars, singers, K-pop idols, actors, YouTubers and streamers. The photo sharpens as the clock runs down.",
     bg: "bg-music",
     library: "people",
-    base: { category: ROLES.map((r) => r.id) },
+    base: { category: WHO.map((r) => r.id) },
     facets: [
-      { id: "category", label: "Role", anyLabel: "All roles", options: ROLES },
-      region,
-      { id: "group", label: "Group", anyLabel: "Any group", top: 12 },
+      { id: "category", label: "Who", anyLabel: "Everyone", options: WHO },
+      { id: "sport", label: "Sport", anyLabel: "All sports" },
+      { id: "league", label: "League", anyLabel: "Any league", top: 12, searchOnly: true },
+      { id: "team", label: "Team", anyLabel: "Any team", top: 12, searchOnly: true },
+      { id: "position", label: "Position", anyLabel: "Any position", top: 12, searchOnly: true },
+      { id: "group", label: "Group", anyLabel: "Any group", top: 12, searchOnly: true },
       { id: "genre", label: "Genre", anyLabel: "Any genre" },
+      region,
       gender,
       era,
+      { id: "decade", label: "Played in", anyLabel: "Any decade", byName: true, searchOnly: true },
+    ],
+    themes: [
+      { id: "athletes", label: "Athletes", icon: "🏅", facet: "category", values: ["athletes", ...TOP_SPORTS.map((s) => `sport=${s}`)] },
+      { id: "celebrities", label: "Celebrities", icon: "🌟", facet: "category", values: CELEBRITY_ROLES },
+      { id: "creators", label: "Creators", icon: "📹", facet: "category", values: ["creators"] },
+      { id: "music", label: "Music", icon: "🎵", facet: "genre", values: TOP_GENRES },
+      { id: "region", label: "Where from", icon: "🌍", facet: "region", values: REGIONS.map((r) => r.id) },
+      { id: "era", label: "Era & gender", icon: "🕰️", facet: "era", values: [...ERAS.map((e) => e.id), "gender=women", "gender=men"] },
+    ],
+    quickPicks: [
+      { label: "⚽ Premier League", query: "league=Premier League" },
+      { label: "🏀 NBA", query: "league=National Basketball Association" },
+      { label: "🇰🇷 K-pop idols", query: "genre=K-pop" },
+      { label: "📹 YouTubers & streamers", query: "category=creators" },
+      { label: "🎬 Actors", query: "category=actors" },
+      { label: "🎾 Tennis", query: "sport=Tennis" },
+      { label: "🎤 Hip hop", query: "genre=Hip hop" },
+      { label: "🏎️ Motor racing", query: "sport=Motor racing" },
+      { label: "⭐ Legends", query: "era=legends" },
+      { label: "⚽ La Liga", query: "league=La Liga" },
+      { label: "🏈 NFL", query: "league=National Football League" },
+      { label: "🌎 Latin music", query: "genre=Latin" },
+      { label: "🎙️ Singers", query: "category=singers" },
+      { label: "⚾ Baseball", query: "sport=Baseball" },
+      { label: "😂 Comedians & TV", query: "category=comedians" },
+      { label: "🏛️ Public figures", query: "category=public" },
     ],
     caps: [
-      { facet: "category", max: 3 },
+      { facet: "category", max: 4 },
       { facet: "region", max: 4 },
+      { facet: "sport", max: 3 },
+      { facet: "team", max: 2 },
       { facet: "group", max: 2 },
     ],
     clue: PHOTO,
-    tag: (f) => `${ROLE_ONE[f.category?.[0] ?? ""] ?? "Celebrity"}${korean(f)}`,
+    tag: (f) => {
+      const who = f.category?.[0] ?? "";
+      const one = who === "athletes" ? (f.sport?.[0] ?? "Athlete") : (ROLE_ONE[who] ?? "Famous face");
+      return `${one}${korean(f)}`;
+    },
     ranks: [
       [2200, "Red-carpet oracle"],
       [1700, "Paparazzi"],
       [1200, "Front-row regular"],
       [700, "Fan in the crowd"],
       [1, "Squinting at the screen"],
-      [0, "Who are these people?"],
-    ],
-  },
-  athlete: {
-    slug: "athlete",
-    name: "Guess the Athlete",
-    short: "Athlete",
-    blurb: "Footballers, NBA stars, tennis greats, drivers and more. Pick a sport, a league, even a single club.",
-    bg: "bg-sports",
-    library: "people",
-    base: { category: ["athletes"] },
-    facets: [
-      { id: "sport", label: "Sport", anyLabel: "All sports" },
-      { id: "league", label: "League", anyLabel: "Any league", top: 12 },
-      { id: "team", label: "Team", anyLabel: "Any team", top: 12 },
-      { id: "position", label: "Position", anyLabel: "Any position", top: 12 },
-      region,
-      gender,
-      { id: "decade", label: "Played in", anyLabel: "Any decade", byName: true },
-    ],
-    caps: [
-      { facet: "sport", max: 4 },
-      { facet: "region", max: 4 },
-      { facet: "team", max: 2 },
-    ],
-    clue: { ...PHOTO, noun: "athlete" },
-    tag: (f) => `${f.sport?.[0] ?? "Athlete"}${korean(f)}`,
-    ranks: [
-      [2200, "Hall of famer"],
-      [1700, "Commentator"],
-      [1200, "Season-ticket holder"],
-      [700, "Weekend fan"],
-      [1, "Checking the programme"],
-      [0, "Who are these people?"],
-    ],
-  },
-  youtuber: {
-    slug: "youtuber",
-    name: "Guess the YouTuber",
-    short: "YouTuber",
-    blurb: "YouTubers, streamers and internet personalities. Name them before the thumbnail comes into focus.",
-    bg: "bg-faces",
-    library: "people",
-    base: { category: ["creators"] },
-    facets: [region, gender, era],
-    caps: [{ facet: "region", max: 5 }],
-    clue: { ...PHOTO, noun: "creator" },
-    tag: (f) => `YouTuber / creator${korean(f)}`,
-    ranks: [
-      [2200, "Always first to the upload"],
-      [1700, "Notification squad"],
-      [1200, "Subscribed"],
-      [700, "Watched a video once"],
-      [1, "Still buffering"],
       [0, "Who are these people?"],
     ],
   },

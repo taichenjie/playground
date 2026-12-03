@@ -30,7 +30,7 @@ import {
 } from "./logic.ts";
 import { SETUPS } from "./setups.ts";
 
-const { athlete, celebrity } = SETUPS;
+const { faces } = SETUPS;
 
 const cats: Category[] = ["athletes", "singers", "actors", "comedians", "creators", "public"];
 const regions: Region[] = ["anglo", "anglo", "europe", "latam", "asia", "korea"];
@@ -59,43 +59,46 @@ const choose = (facets: Choice["facets"], level: Choice["level"] = "mix", home?:
 
 describe("choices in links", () => {
   it("reads several values per filter, drops unknown filters and values, and writes them back the same way", () => {
-    const c = parseChoice(celebrity, q("category=singers,actors,nope&region=korea&level=hard&sport=Football&era=mars"));
+    const c = parseChoice(faces, q("category=singers,actors,nope&region=korea&level=hard&colour=blue&era=mars"));
     assert.deepEqual(c, choose({ category: ["actors", "singers"], region: ["korea"] }, "hard"));
-    assert.equal(choiceQuery(celebrity, c), "category=actors%2Csingers&region=korea&level=hard");
-    assert.deepEqual(parseChoice(celebrity, q(choiceQuery(celebrity, c))), c);
-    assert.deepEqual(parseChoice(athlete, q("sport=Tennis,Football")).facets, { sport: ["Football", "Tennis"] }, "sports come from the library, any value");
-    assert.deepEqual(parseChoice(athlete, q("")), EVERYONE);
+    assert.equal(choiceQuery(faces, c), "category=actors%2Csingers&region=korea&level=hard");
+    assert.deepEqual(parseChoice(faces, q(choiceQuery(faces, c))), c);
+    assert.deepEqual(parseChoice(faces, q("sport=Tennis,Football")).facets, { sport: ["Football", "Tennis"] }, "sports come from the library, any value");
+    assert.deepEqual(parseChoice(faces, q("")), EVERYONE);
   });
 
   it("names the niche without difficulty, in a fixed order", () => {
-    assert.equal(nicheKey(athlete, EVERYONE), "athlete");
-    assert.equal(nicheKey(athlete, choose({ sport: ["Tennis", "Football"] }, "hard")), nicheKey(athlete, choose({ sport: ["Football", "Tennis"] })));
-    assert.notEqual(nicheKey(athlete, choose({ sport: ["Football"] })), nicheKey(celebrity, choose({})));
+    assert.equal(nicheKey(faces, EVERYONE), "faces");
+    assert.equal(nicheKey(faces, choose({ sport: ["Tennis", "Football"] }, "hard")), nicheKey(faces, choose({ sport: ["Football", "Tennis"] })));
+    assert.notEqual(nicheKey(faces, choose({ sport: ["Football"] })), nicheKey(faces, choose({})));
+    assert.equal(nicheKey(faces, choose({ category: ["athletes"] })), "faces?category=athletes");
   });
 
   it("describes a choice in words", () => {
-    assert.equal(describeChoice(celebrity, choose({ category: ["singers", "actors"], region: ["korea"] }, "easy")), "Singers + Actors · Korea · Easy");
-    assert.equal(describeChoice(athlete, EVERYONE), "Everyone");
+    assert.equal(describeChoice(faces, choose({ category: ["singers", "actors"], region: ["korea"] }, "easy")), "Singers + Actors · Korea · Easy");
+    assert.equal(describeChoice(faces, EVERYONE), "Everyone");
   });
 });
 
 describe("pools", () => {
-  it("keeps each section to its own answers", () => {
-    assert.ok(poolFor(library, athlete, EVERYONE).every((x) => x.facets.category[0] === "athletes"));
-    assert.ok(poolFor(library, celebrity, EVERYONE).every((x) => x.facets.category[0] !== "athletes"));
+  it("plays every kind of face, and a theme keeps to its own", () => {
+    const all = new Set(poolFor(library, faces, EVERYONE).map((x) => x.facets.category[0]));
+    for (const c of cats) assert.ok(all.has(c), c);
+    assert.ok(poolFor(library, faces, choose({ category: ["athletes"] })).every((x) => x.facets.category[0] === "athletes"));
+    assert.ok(poolFor(library, faces, choose({ category: ["creators"] })).every((x) => x.facets.category[0] === "creators"));
   });
 
   it("ORs values within a filter and ANDs filters", () => {
-    const pool = poolFor(library, athlete, choose({ sport: ["Tennis", "Golf"], era: ["legends"] }));
+    const pool = poolFor(library, faces, choose({ sport: ["Tennis", "Golf"], era: ["legends"] }));
     assert.ok(pool.length > 10);
     assert.ok(pool.every((x) => ["Tennis", "Golf"].includes(x.facets.sport[0]) && x.facets.era[0] === "legends"));
   });
 
   it("keeps Hard pictures out of an unfiltered Mix, and shows them all when Korea is picked", () => {
-    const world = poolFor(library, celebrity, EVERYONE);
+    const world = poolFor(library, faces, EVERYONE);
     assert.ok(world.every((x) => x.fame >= 50));
     assert.ok(world.some((x) => x.korean));
-    const korea = poolFor(library, celebrity, choose({ region: ["korea"] }));
+    const korea = poolFor(library, faces, choose({ region: ["korea"] }));
     assert.ok(korea.every((x) => x.korean) && korea.some((x) => x.fame < 50));
   });
 
@@ -105,51 +108,51 @@ describe("pools", () => {
       return { id: `c${id}`, answerId: id, facets: tagged(face), rating: 0, fame, korean: false };
     };
     const lib = [...library, imported("star", 120, "Arsenal F.C."), imported("squad", 12, "Arsenal F.C.")];
-    const everyone = poolFor(lib, athlete, EVERYONE).map((x) => x.answerId);
+    const everyone = poolFor(lib, faces, EVERYONE).map((x) => x.answerId);
     assert.ok(everyone.includes("star") && !everyone.includes("squad"));
     for (const facets of [{ team: ["Arsenal F.C."] }, { sport: ["Football"] }, { region: ["europe"] }] as Choice["facets"][]) {
-      assert.ok(poolFor(lib, athlete, choose(facets)).some((x) => x.answerId === "squad"), JSON.stringify(facets));
+      assert.ok(poolFor(lib, faces, choose(facets)).some((x) => x.answerId === "squad"), JSON.stringify(facets));
     }
   });
 
   it("plays only the picked level", () => {
-    const all = poolFor(library, athlete, choose({ sport: ["Football"] }));
-    const levels = (["easy", "medium", "hard"] as const).map((l) => poolFor(library, athlete, choose({ sport: ["Football"] }, l)));
+    const all = poolFor(library, faces, choose({ sport: ["Football"] }));
+    const levels = (["easy", "medium", "hard"] as const).map((l) => poolFor(library, faces, choose({ sport: ["Football"] }, l)));
     assert.equal(levels.reduce((n, p) => n + p.length, 0), all.length);
     (["easy", "medium", "hard"] as const).forEach((l, i) => assert.ok(levels[i].length > 0 && levels[i].every((x) => x.facets.level[0] === l)));
     assert.ok(levels[0].every((x) => x.fame >= 100));
   });
 
   it("leans an unfiltered round to global pictures plus the player's own region", () => {
-    const away = poolFor(library, celebrity, choose({}, "hard"));
+    const away = poolFor(library, faces, choose({}, "hard"));
     assert.ok(away.every((x) => x.facets.reach[0] === "global"));
-    const home = poolFor(library, celebrity, choose({}, "hard", "asia"));
+    const home = poolFor(library, faces, choose({}, "hard", "asia"));
     assert.ok(home.some((x) => x.facets.reach[0] === "asia"));
     assert.ok(home.every((x) => ["global", "asia"].includes(x.facets.reach[0])));
     // A filter opens every region.
-    assert.ok(poolFor(library, celebrity, choose({ category: ["singers"] }, "hard")).some((x) => x.facets.reach[0] !== "global"));
+    assert.ok(poolFor(library, faces, choose({ category: ["singers"] }, "hard")).some((x) => x.facets.reach[0] !== "global"));
     // The home region comes from the link, never goes back into one, and isn't a filter.
-    const c = parseChoice(celebrity, q("home=asia&level=hard"));
+    const c = parseChoice(faces, q("home=asia&level=hard"));
     assert.equal(c.home, "asia");
-    assert.equal(choiceQuery(celebrity, c), "level=hard");
-    assert.equal(parseChoice(celebrity, q("home=global")).home, undefined);
+    assert.equal(choiceQuery(faces, c), "level=hard");
+    assert.equal(parseChoice(faces, q("home=global")).home, undefined);
   });
 
   it("skips a narrowing that would leave too little to play", () => {
     const few = library.filter((x) => x.facets.category[0] === "creators").slice(0, 40);
     // Fewer than MIN_POOL of these are Easy or Medium, so Mix keeps the Hard ones too.
     assert.ok(few.filter((x) => x.facets.level[0] !== "hard").length < MIN_POOL);
-    const pool = poolFor(few, SETUPS.youtuber, EVERYONE);
+    const pool = poolFor(few, faces, EVERYONE);
     assert.ok(pool.length >= MIN_POOL && pool.some((x) => x.facets.level[0] === "hard"));
   });
 
   it("counts each choice holding the other filters, so the menu can show sizes", () => {
-    const c = menuCounts(library, athlete, choose({ sport: ["Football"], region: ["europe"] }));
+    const c = menuCounts(library, faces, choose({ sport: ["Football"], region: ["europe"] }));
     assert.equal(c.facets.sport.Football, c.pool);
-    assert.equal(c.facets.sport.Tennis, poolFor(library, athlete, choose({ sport: ["Tennis"], region: ["europe"] })).length);
-    assert.equal(c.facets.region.korea ?? 0, poolFor(library, athlete, choose({ sport: ["Football"], region: ["korea"] })).length);
+    assert.equal(c.facets.sport.Tennis, poolFor(library, faces, choose({ sport: ["Tennis"], region: ["europe"] })).length);
+    assert.equal(c.facets.region.korea ?? 0, poolFor(library, faces, choose({ sport: ["Football"], region: ["korea"] })).length);
     assert.deepEqual(
-      optionsFor(athlete, "sport", c.facets.sport).map((o) => o.id),
+      optionsFor(faces, "sport", c.facets.sport).map((o) => o.id),
       ["Football", "Basketball", "Golf", "Tennis"],
       "library values, biggest first",
     );
@@ -159,50 +162,50 @@ describe("pools", () => {
 describe("rounds", () => {
   it("gives ten different answers spread out by the section's caps", () => {
     for (let seed = 1; seed < 30; seed++) {
-      const round = pickRound(poolFor(library, celebrity, EVERYONE), celebrity, EVERYONE, mulberry32(seed));
+      const round = pickRound(poolFor(library, faces, EVERYONE), faces, EVERYONE, mulberry32(seed));
       assert.equal(round.length, 10);
       assert.equal(new Set(round.map((x) => x.answerId)).size, 10);
-      for (const c of cats) assert.ok(round.filter((x) => x.facets.category[0] === c).length <= 3);
+      for (const c of cats) assert.ok(round.filter((x) => x.facets.category[0] === c).length <= 4);
       for (const r of regions) assert.ok(round.filter((x) => x.facets.region[0] === r).length <= 4);
     }
   });
 
   it("lifts a cap the player filtered themselves", () => {
     const c = choose({ sport: ["Football"] });
-    const round = pickRound(poolFor(library, athlete, c), athlete, c, mulberry32(1));
+    const round = pickRound(poolFor(library, faces, c), faces, c, mulberry32(1));
     assert.equal(round.length, 10, "all ten can be footballers");
   });
 
   it("relaxes caps when the pool can't fill the round", () => {
     const c = choose({ region: ["korea"], sport: ["Golf"] });
-    const pool = poolFor(library, athlete, c);
-    assert.equal(pickRound(pool, athlete, c, mulberry32(1)).length, Math.min(10, pool.length));
+    const pool = poolFor(library, faces, c);
+    assert.equal(pickRound(pool, faces, c, mulberry32(1)).length, Math.min(10, pool.length));
   });
 
   it("gives each section its own Daily Ten, the same for everyone on a day", () => {
-    assert.deepEqual(dailyRound(library, athlete, 5), dailyRound([...library].reverse(), athlete, 5));
-    assert.notDeepEqual(dailyRound(library, athlete, 5), dailyRound(library, athlete, 6));
-    assert.ok(dailyRound(library, celebrity, 5).every((x) => x.facets.category[0] !== "athletes"));
+    assert.deepEqual(dailyRound(library, faces, 5), dailyRound([...library].reverse(), faces, 5));
+    assert.notDeepEqual(dailyRound(library, faces, 5), dailyRound(library, faces, 6));
+    assert.ok(dailyRound(library, faces, 5).some((x) => x.facets.category[0] !== "athletes"));
   });
 
   it("avoids recently seen clues while the pool allows", () => {
     const c = choose({ sport: ["Basketball"] });
-    const pool = poolFor(library, athlete, c);
+    const pool = poolFor(library, faces, c);
     const seen = new Set(pool.slice(0, pool.length - 10).map((x) => x.id));
-    assert.ok(pickRound(pool, athlete, c, mulberry32(3), seen).every((x) => !seen.has(x.id)));
+    assert.ok(pickRound(pool, faces, c, mulberry32(3), seen).every((x) => !seen.has(x.id)));
   });
 });
 
 describe("challenge links", () => {
   it("carry the filters, the exact clues and the score to beat", () => {
     const c = choose({ sport: ["Football"] }, "hard");
-    const link = q(challengeQuery(athlete, c, { ids: ["4494d37b3d06-1c7422b4", "abc_1"], score: 1840 }));
-    assert.deepEqual(parseChoice(athlete, link), c);
+    const link = q(challengeQuery(faces, c, { ids: ["4494d37b3d06-1c7422b4", "abc_1"], score: 1840 }));
+    assert.deepEqual(parseChoice(faces, link), c);
     assert.deepEqual(parseChallenge(link), { ids: ["4494d37b3d06-1c7422b4", "abc_1"], score: 1840, answer: "typed" });
   });
 
   it("carry the host's answer mode, typed unless it says pick", () => {
-    const link = q(challengeQuery(athlete, EVERYONE, { ids: ["a1"], score: null, answer: "pick" }));
+    const link = q(challengeQuery(faces, EVERYONE, { ids: ["a1"], score: null, answer: "pick" }));
     assert.equal(link.get("ans"), "pick");
     assert.equal(parseChallenge(link)?.answer, "pick");
     assert.equal(parseChallenge(q("vs=a1&ans=junk"))?.answer, "typed");
@@ -294,29 +297,29 @@ describe("revealing a photo", () => {
   });
 
   it("scores a stepped zoom by step and a smooth one by speed", () => {
-    const clue = { ...celebrity.clue, reveal: "zoom" as const };
-    const stepped = { ...celebrity, clue: { ...clue, zoom: { from: 8, seconds: 24, steps: 4 } } };
-    const smooth = { ...celebrity, clue: { ...clue, zoom: { from: 5, seconds: 6 } } };
+    const clue = { ...faces.clue, reveal: "zoom" as const };
+    const stepped = { ...faces, clue: { ...clue, zoom: { from: 8, seconds: 24, steps: 4 } } };
+    const smooth = { ...faces, clue: { ...clue, zoom: { from: 5, seconds: 6 } } };
     assert.deepEqual(pacingFor(stepped), { steps: 4, stepSeconds: 6 });
     assert.equal(clockFor(stepped), 24);
     assert.equal(stepAt(pacingFor(stepped)!, 13), 3);
     assert.equal(pacingFor(smooth), null);
     assert.equal(clockFor(smooth), 15);
-    assert.equal(pacingFor(celebrity), null);
+    assert.equal(pacingFor(faces), null);
   });
 });
 
 describe("round length", () => {
   it("reads 5, 10 or 20 from a link, defaulting to the Daily Ten's 10", () => {
-    assert.equal(parseChoice(athlete, new URLSearchParams("n=5")).count, 5);
-    assert.equal(parseChoice(athlete, new URLSearchParams("n=20")).count, 20);
-    assert.equal(parseChoice(athlete, new URLSearchParams("n=7")).count, 10);
-    assert.equal(choiceQuery(athlete, parseChoice(athlete, new URLSearchParams("n=20&sport=Tennis"))), "sport=Tennis&n=20");
-    assert.equal(choiceQuery(athlete, parseChoice(athlete, new URLSearchParams("n=10"))), "");
+    assert.equal(parseChoice(faces, new URLSearchParams("n=5")).count, 5);
+    assert.equal(parseChoice(faces, new URLSearchParams("n=20")).count, 20);
+    assert.equal(parseChoice(faces, new URLSearchParams("n=7")).count, 10);
+    assert.equal(choiceQuery(faces, parseChoice(faces, new URLSearchParams("n=20&sport=Tennis"))), "sport=Tennis&n=20");
+    assert.equal(choiceQuery(faces, parseChoice(faces, new URLSearchParams("n=10"))), "");
   });
   it("draws that many, and challenge links carry up to 20", () => {
-    const pool = poolFor(library, athlete, EVERYONE);
-    assert.equal(pickRound(pool, athlete, EVERYONE, mulberry32(1), new Set(), 20).length, 20);
+    const pool = poolFor(library, faces, EVERYONE);
+    assert.equal(pickRound(pool, faces, EVERYONE, mulberry32(1), new Set(), 20).length, 20);
     const ids = Array.from({ length: 20 }, (_, i) => `a${i}`);
     assert.equal(parseChallenge(new URLSearchParams(`vs=${ids.join(".")}`))?.ids.length, 20);
   });
@@ -370,5 +373,26 @@ describe("themed picker", async () => {
   it("knows which theme a value is in", () => {
     assert.equal(themeOf(themed, "category", "tools")?.id, "work");
     assert.equal(themeOf(themed, "category", "nope"), undefined);
+  });
+
+  it("lets a theme mix facets: Faces' Athletes holds All athletes and single sports", async () => {
+    const { themeChips } = await import("./logic.ts");
+    const athletes = SETUPS.faces.themes!.find((t) => t.id === "athletes")!;
+    const chips = themeChips(athletes);
+    assert.deepEqual(chips[0], { facet: "category", value: "athletes" });
+    assert.ok(chips.some((c) => c.facet === "sport" && c.value === "Football"));
+    assert.equal(themeOf(SETUPS.faces, "sport", "Tennis")?.id, "athletes");
+    assert.equal(themeOf(SETUPS.faces, "gender", "women")?.id, "era");
+    assert.deepEqual(searchOptions(SETUPS.faces, "athl").map((o) => o.id)[0], "athletes");
+  });
+
+  it("keeps every Faces theme and quick pick to filters Faces offers", () => {
+    const ids = new Set(SETUPS.faces.facets.map((f) => f.id));
+    for (const t of SETUPS.faces.themes!) {
+      for (const v of t.values) assert.ok(ids.has(v.includes("=") ? v.split("=")[0] : t.facet), `${t.id}: ${v}`);
+    }
+    for (const p of SETUPS.faces.quickPicks!) {
+      assert.ok(Object.keys(parseChoice(SETUPS.faces, new URLSearchParams(p.query)).facets).length > 0, p.label);
+    }
   });
 });
