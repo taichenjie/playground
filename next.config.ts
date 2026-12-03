@@ -4,7 +4,8 @@ const nextConfig: NextConfig = {
   /* config options here */
   cacheComponents: true,
   // Live rooms are tested with phones on the same Wi-Fi, which reach the dev server by the laptop's local address.
-  allowedDevOrigins: ["192.168.*.*", "10.*.*.*", "172.*.*.*", "*.local"],
+  // `npm run phone` opens it anywhere through a Cloudflare quick tunnel (*.trycloudflare.com).
+  allowedDevOrigins: ["192.168.*.*", "10.*.*.*", "172.*.*.*", "*.local", "*.trycloudflare.com"],
   partialPrefetching: true,
   // Who's That? became the Guess sections (Celebrity, Athlete and YouTuber). Old links keep working.
   async redirects() {

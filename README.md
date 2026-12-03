@@ -25,6 +25,7 @@ npm run dev      # start the dev server at http://localhost:3000
 | Command             | What it does                                         |
 | ------------------- | ---------------------------------------------------- |
 | `npm run dev`       | Dev server with hot reload on http://localhost:3000 |
+| `npm run phone`     | Dev server plus a private Cloudflare link to open it on a phone from anywhere (see Phone link) |
 | `npm run rooms`     | Live rooms server on port 8787 (run beside `dev`; see Live rooms) |
 | `npm run lint`      | ESLint (Next.js core-web-vitals + TypeScript rules)  |
 | `npm run typecheck` | Generates route types, then runs `tsc --noEmit`      |
@@ -425,6 +426,19 @@ Code lives in `src/lib/guess/`:
 **Photo checks.** Run `npm run photos:check` (add `--all` to re-measure everything). It measures size, exposure and sharpness, and for people the face: exactly one, detected clearly, big enough in the square the game shows, eyes and mouth not covered (dark glasses, masks, microphones). Photos that pass go into play with no manual review; only a rejection on the review page overrides them. Run it after `npm run faces` adds photos, because new photos don't play until they're checked. Face detection uses the Human library (dev-only, with its models bundled, so nothing is fetched). To check the checks by eye, `node scripts/lib/contact-sheet.ts failed` makes contact sheets in `data/sheets/`.
 
 **Player reports.** Players can report a photo; three reports take it out of play.
+
+## Phone link
+
+`npm run phone` starts the dev server and a free Cloudflare quick tunnel, and
+prints a link like `https://some-words.trycloudflare.com/?key=…`. Open it on a
+phone anywhere (no shared Wi-Fi needed). The link changes each run and works
+only while the command runs and the laptop is awake. The key in the link locks
+the site to whoever has it (`src/proxy.ts`); the laptop itself never needs it.
+Review saves go into the files on the laptop, as with `npm run dev`.
+
+Needs `cloudflared` once: `winget install --id Cloudflare.cloudflared`, then a
+new terminal. No Cloudflare account or login. Live rooms don't work over the
+link yet (the rooms server isn't tunnelled).
 
 ## Live rooms (Guess: Play with friends)
 
