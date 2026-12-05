@@ -10,13 +10,12 @@
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
   "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "pixiq" }],
-  // What the Guess engine learns from play. Create it once with
-  // `npx wrangler d1 create pixiq`, then paste its database_id here.
+  // What the Guess engine learns from play (created with `npx wrangler d1 create pixiq`).
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "pixiq",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "64a961f8-2c07-438f-8781-d11babc7f5b8",
       "migrations_dir": "migrations"
     }
   ],
