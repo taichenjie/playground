@@ -21,13 +21,13 @@ export async function POST(request: Request) {
   const play = { seconds: Number(body.seconds) || 0, hint: body.hint === true, niche: nicheFor(setup, body.query), step: Number(body.step) || undefined, pick: body.pick === true };
   const result =
     body.action === "guess"
-      ? guess(setup, id, typeof body.guess === "string" ? body.guess : "", play)
+      ? await guess(setup, id, typeof body.guess === "string" ? body.guess : "", play)
       : body.action === "hint"
-        ? hint(setup, id)
+        ? await hint(setup, id)
         : body.action === "reveal"
-          ? reveal(setup, id, body.missed === true, play)
+          ? await reveal(setup, id, body.missed === true, play)
           : body.action === "report"
-            ? report(setup, id)
+            ? await report(setup, id)
             : undefined;
   if (result === undefined) return Response.json({ error: "Unknown action" }, { status: 400 });
   if (result === null) return Response.json({ error: "Unknown clue" }, { status: 404 });

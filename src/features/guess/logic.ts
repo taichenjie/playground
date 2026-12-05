@@ -353,6 +353,37 @@ export type PickCandidate = { answerId: string; name: string; tag: string; gende
  * order (a challenge's friend sees what the sender saw). Names are shown
  * without "(footballer)"-style notes.
  */
+type Scored = { c: PickCandidate; i: number; score: number };
+
+/** Whether at least `n` different names are among these. */
+function distinctNames(xs: Scored[], n: number): boolean {
+  const seen = new Set<string>();
+  for (const { c } of xs) if (seen.add(c.name.toLowerCase()).size >= n) return true;
+  return false;
+}
+
+/**
+ * Candidates from closest to furthest (ties in list order). Only the first
+ * few are ever needed, so the closest 32 are picked in one pass, and the
+ * rest are sorted only if a round somehow runs past them.
+ */
+function* closest(xs: Scored[]): Generator<Scored> {
+  const before = (a: Scored, b: Scored) => a.score > b.score || (a.score === b.score && a.i < b.i);
+  const TOP = 32;
+  const top: Scored[] = [];
+  for (const x of xs) {
+    if (top.length === TOP && !before(x, top[TOP - 1])) continue;
+    let at = top.length === TOP ? TOP - 1 : top.length;
+    while (at > 0 && before(x, top[at - 1])) at--;
+    top.splice(at, 0, x);
+    if (top.length > TOP) top.pop();
+  }
+  yield* top;
+  if (xs.length <= TOP) return;
+  const shown = new Set(top);
+  yield* xs.filter((x) => !shown.has(x)).sort((a, b) => b.score - a.score || a.i - b.i);
+}
+
 export function pickOptions(answer: PickCandidate, candidates: PickCandidate[], seed: string): string[] {
   const shown = (n: string) => n.replace(/\s*\(.*\)$/, "");
   const key = (n: string) => shown(n).toLowerCase();
@@ -361,16 +392,16 @@ export function pickOptions(answer: PickCandidate, candidates: PickCandidate[], 
     (answer.gender && c.gender === answer.gender ? 8 : 0) + (c.tag === answer.tag ? 4 : 0) + (c.level === answer.level ? 1 : 0) - Math.abs(c.rating - answer.rating) / 400;
   const rand = mulberry32(hash(`pick:${seed}`));
   // A little seeded jitter, so the same lookalikes don't always come up together.
-  const ranked = candidates
+  // Plain code-unit order: the same everywhere, and far cheaper than localeCompare over a few thousand names.
+  const scored = candidates
     .filter((c) => c.answerId !== answer.answerId)
-    .sort((a, b) => a.answerId.localeCompare(b.answerId))
-    .map((c) => ({ c, score: close(c) + rand() * 1.5 }))
-    .sort((a, b) => b.score - a.score);
+    .sort((a, b) => (a.answerId < b.answerId ? -1 : a.answerId > b.answerId ? 1 : 0))
+    .map((c, i) => ({ c, i, score: close(c) + rand() * 1.5 }));
   // Never a decoy of another gender while enough of the same one remain.
-  const sameGender = answer.gender ? ranked.filter(({ c }) => c.gender === answer.gender) : ranked;
-  const usable = new Set(sameGender.map(({ c }) => c.name.toLowerCase())).size >= PICK_OPTIONS - 1 ? sameGender : ranked;
+  const sameGender = answer.gender ? scored.filter(({ c }) => c.gender === answer.gender) : scored;
+  const usable = distinctNames(sameGender, PICK_OPTIONS - 1) ? sameGender : scored;
   const near: PickCandidate[] = [];
-  for (const { c } of usable) {
+  for (const { c } of closest(usable)) {
     if (near.length >= PICK_OPTIONS - 1) break;
     if (taken.has(key(c.name))) continue;
     taken.add(key(c.name));

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { clearReports, clueReviews } from "@/lib/guess/db";
 import { SECTION, syncObjects, type ObjectPhoto } from "@/features/object/library";
 import { OBJECTS } from "@/features/object/objects";
-import { libraryDb, objectPhotos } from "@/features/guess/server";
+import { libraryDb, objectPhotos } from "@/features/guess/source";
 
 /*
  * Development-only endpoint behind /guess/review/objects. Lists every

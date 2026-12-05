@@ -1,32 +1,14 @@
 import "server-only";
-import { readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { puzzleNumberFor } from "@/lib/daily";
 import { mulberry32 } from "@/lib/daily";
-import { getClue, namesIn, nicheRatings, openDb, queryClues, recordPlay, reportClue, type ClueRow, type Db } from "@/lib/guess/db";
+import type { ClueRow } from "@/lib/guess/db";
+import { Library, type LibrarySnapshot, type SectionIndex } from "@/lib/guess/library";
+import { d1Sql, isReported, nicheRatings, recordPlays, reportClue, sectionStats, sqliteSql, type ClueStats, type D1Like, type NicheStats, type PlayEntry, type Sql } from "@/lib/guess/store";
 import { initials, judge, type Named } from "@/lib/guess/judge";
 import { contextualRating } from "@/lib/guess/rating";
 import { SECONDS } from "@/lib/guess/scoring";
-import allCountryPhotos from "@/features/country/photos.json";
-import { syncCountries, type CountryPhoto } from "@/features/country/library";
-import foodImport from "@/features/food/foods.json";
-import allFoodPhotos from "@/features/food/photos.json";
-import { syncFoods, type FoodPhoto, type ImportedFood } from "@/features/food/library";
-import allAnimals from "@/features/animal/animals.json";
-import allAnimalPhotos from "@/features/animal/photos.json";
-import { syncAnimals } from "@/features/animal/library";
-import type { Animal, AnimalPhoto } from "@/features/animal/logic";
-import brandImport from "@/features/brand/brands.json";
-import allBrandPhotos from "@/features/brand/photos.json";
-import { syncBrands, type BrandPhoto, type ImportedBrand } from "@/features/brand/library";
-import allObjectPhotos from "@/features/object/photos.json";
-import { syncObjects, type ObjectPhoto } from "@/features/object/library";
-import allFaces from "@/features/whos-that/faces.json";
-import { clueIdFor, facetsOf, syncFaces, type StoredFace } from "@/features/whos-that/library";
-import allOverrides from "@/features/guess/levels.json";
-import allViews from "@/features/guess/views.json";
-import allGenders from "@/features/guess/genders.json";
-import { faceTags, tagsFor, type LevelOverrides } from "@/features/guess/levels";
+import { faceTags, tagsFor } from "@/features/guess/levels";
 import { countryById } from "@/features/country/countries";
 import { PICTURE_LEVELS, type PictureLevel, type Reach } from "@/lib/guess/levels";
 import {
@@ -60,125 +42,65 @@ import { SETUPS, type GuessSetup, type GuessSlug } from "./setups";
 /*
  * Every Guess section on the shared engine. The browser only ever gets photo
  * keys for clues still in play; names, credits, answer checking and the
- * difficulty ratings stay here, in the Guess database (data/guess.db).
+ * difficulty ratings stay here.
+ *
+ * Two parts (see src/lib/guess/library.ts and store.ts):
+ *   the library  answers and playable photos, read-only, held in memory.
+ *                On Cloudflare it ships inside the Worker (`npm run library`
+ *                writes it; cloudflare/worker.ts loads it). On the laptop it
+ *                comes from data/guess.db, synced with the JSON lists.
+ *   the store    ratings, plays and reports learned from play: D1 on
+ *                Cloudflare, data/guess.db on the laptop.
  */
 
 const dev = process.env.NODE_ENV === "development";
-const DB_PATH = process.env.GUESS_DB_PATH ?? join(process.cwd(), "data", "guess.db");
 
-// One connection per server process (kept across hot reloads while developing).
-const g = globalThis as { __guessDb?: Db };
+const g = globalThis as { __pixiqLibrary?: LibrarySnapshot; __pixiqLib?: Library; __guessSql?: Sql };
 
-const FACES_FILE = join(process.cwd(), "src", "features", "whos-that", "faces.json");
-let cache: { mtime: number; faces: StoredFace[] } | null = null;
+/** True inside the Cloudflare Worker, which ships the library (cloudflare/worker.ts). */
+const onCloudflare = () => !!g.__pixiqLibrary;
+
+/** The laptop's library source: the JSON lists and data/guess.db. Never loaded on Cloudflare, so node:sqlite stays out. */
+const source = () => import("./source");
+
+async function library(): Promise<Library> {
+  const shipped = g.__pixiqLibrary;
+  if (shipped) return (g.__pixiqLib ??= new Library(shipped));
+  const snapshot = (await source()).librarySnapshot();
+  if (g.__pixiqLib?.snapshot !== snapshot) g.__pixiqLib = new Library(snapshot);
+  return g.__pixiqLib;
+}
+
+async function store(): Promise<Sql> {
+  if (onCloudflare()) return d1Sql((getCloudflareContext().env as unknown as { DB: D1Like }).DB);
+  return (g.__guessSql ??= sqliteSql((await source()).libraryDb()));
+}
 
 /**
- * The people library's face list. In production it's bundled with the
- * build; while developing it's read from disk, so review decisions apply at once.
+ * What players have taught the engine changes slowly, so on Cloudflare each
+ * copy of the Worker reads it at most every 30 seconds (D1's free plan counts
+ * rows read). While developing it's read fresh every time.
  */
-export function storedFaces(): StoredFace[] {
-  if (!dev) return allFaces as unknown as StoredFace[];
-  const mtime = statSync(FACES_FILE).mtimeMs;
-  if (cache?.mtime !== mtime) cache = { mtime, faces: JSON.parse(readFileSync(FACES_FILE, "utf8")) };
-  return cache.faces;
+const LEARNED_TTL = dev ? 0 : 30_000;
+const learned = new Map<string, { at: number; value: Promise<unknown> }>();
+
+function remember<T>(key: string, load: () => Promise<T>): Promise<T> {
+  const hit = learned.get(key);
+  if (hit && Date.now() - hit.at < LEARNED_TTL) return hit.value as Promise<T>;
+  const value = load().catch((e) => {
+    learned.delete(key);
+    throw e;
+  });
+  if (learned.size > 500) learned.clear();
+  learned.set(key, { at: Date.now(), value });
+  return value;
 }
 
-const COUNTRY_FILE = join(process.cwd(), "src", "features", "country", "photos.json");
-let countryCache: { mtime: number; photos: CountryPhoto[] } | null = null;
+const statsOf = async (section: string) => remember<Map<string, ClueStats>>(`s:${section}`, async () => sectionStats(await store(), section));
+const nicheOf = async (niche: string) => remember<Map<string, NicheStats>>(`n:${niche}`, async () => nicheRatings(await store(), niche));
 
-/** Guess the Country's photo list: bundled in production, read from disk while developing. */
-export function countryPhotos(): CountryPhoto[] {
-  if (!dev) return allCountryPhotos as unknown as CountryPhoto[];
-  const mtime = statSync(COUNTRY_FILE).mtimeMs;
-  if (countryCache?.mtime !== mtime) countryCache = { mtime, photos: JSON.parse(readFileSync(COUNTRY_FILE, "utf8")) };
-  return countryCache.photos;
-}
-
-const FOOD_FILE = join(process.cwd(), "src", "features", "food", "photos.json");
-let foodCache: { mtime: number; photos: FoodPhoto[] } | null = null;
-
-/** Guess the Food's photo list: bundled in production, read from disk while developing. */
-export function foodPhotos(): FoodPhoto[] {
-  if (!dev) return allFoodPhotos as unknown as FoodPhoto[];
-  const mtime = statSync(FOOD_FILE).mtimeMs;
-  if (foodCache?.mtime !== mtime) foodCache = { mtime, photos: JSON.parse(readFileSync(FOOD_FILE, "utf8")) };
-  return foodCache.photos;
-}
-
-const OBJECT_FILE = join(process.cwd(), "src", "features", "object", "photos.json");
-let objectCache: { mtime: number; photos: ObjectPhoto[] } | null = null;
-
-/** Guess the Object's photo list: bundled in production, read from disk while developing. */
-export function objectPhotos(): ObjectPhoto[] {
-  if (!dev) return allObjectPhotos as unknown as ObjectPhoto[];
-  const mtime = statSync(OBJECT_FILE).mtimeMs;
-  if (objectCache?.mtime !== mtime) objectCache = { mtime, photos: JSON.parse(readFileSync(OBJECT_FILE, "utf8")) };
-  return objectCache.photos;
-}
-
-const BRAND_FILE = join(process.cwd(), "src", "features", "brand", "photos.json");
-let brandCache: { mtime: number; photos: BrandPhoto[] } | null = null;
-
-/** Guess the Brand's product photos and logos: bundled in production, read from disk while developing. */
-export function brandPhotos(): BrandPhoto[] {
-  if (!dev) return allBrandPhotos as unknown as BrandPhoto[];
-  const mtime = statSync(BRAND_FILE).mtimeMs;
-  if (brandCache?.mtime !== mtime) brandCache = { mtime, photos: JSON.parse(readFileSync(BRAND_FILE, "utf8")) };
-  return brandCache.photos;
-}
-
-const ANIMAL_FILE = join(process.cwd(), "src", "features", "animal", "photos.json");
-let animalCache: { mtime: number; photos: AnimalPhoto[] } | null = null;
-
-/** Guess the Animal's photo list: bundled in production, read from disk while developing. */
-export function animalPhotos(): AnimalPhoto[] {
-  if (!dev) return allAnimalPhotos as unknown as AnimalPhoto[];
-  const mtime = statSync(ANIMAL_FILE).mtimeMs;
-  if (animalCache?.mtime !== mtime) animalCache = { mtime, photos: JSON.parse(readFileSync(ANIMAL_FILE, "utf8")) };
-  return animalCache.photos;
-}
-
-const LEVELS_FILE = join(process.cwd(), "src", "features", "guess", "levels.json");
-let levelsCache: { mtime: number; overrides: LevelOverrides } | null = null;
-
-/** Hand-checked levels and region tags by answer id: bundled in production, read from disk while developing (the levels check page writes it). */
-export function levelOverrides(): LevelOverrides {
-  if (!dev) return allOverrides as LevelOverrides;
-  const mtime = statSync(LEVELS_FILE).mtimeMs;
-  if (levelsCache?.mtime !== mtime) levelsCache = { mtime, overrides: JSON.parse(readFileSync(LEVELS_FILE, "utf8")) };
-  return levelsCache.overrides;
-}
-
-const VIEWS_FILE = join(process.cwd(), "src", "features", "guess", "views.json");
-let viewsCache: { mtime: number; views: Record<string, number> } | null = null;
-
-/** Daily English Wikipedia views by Wikidata id (`npm run views`), which set people's levels: bundled in production, read from disk while developing. */
-export function pageViews(): Record<string, number> {
-  if (!dev) return allViews as Record<string, number>;
-  const mtime = statSync(VIEWS_FILE).mtimeMs;
-  if (viewsCache?.mtime !== mtime) viewsCache = { mtime, views: JSON.parse(readFileSync(VIEWS_FILE, "utf8")) };
-  return viewsCache.views;
-}
-
-/** A row's facets plus its picture's level and region tag (after any hand check), so filters and pools can use them. */
-function withTags(row: Pick<ClueRow, "answerId" | "level" | "reach">, facets: ClueRow["facets"], overrides: LevelOverrides): ClueRow["facets"] {
-  const t = tagsFor(row, overrides);
-  return { ...facets, level: [t.level], reach: [t.reach] };
-}
-
-/** The Guess database, synced with faces.json and the country, object and animal photos and the foods. Also used by the dev-only review endpoint. */
-export function libraryDb(): Db {
-  g.__guessDb ??= openDb(DB_PATH);
-  // Picks up new photos and review decisions whenever the lists change.
-  syncFaces(g.__guessDb, storedFaces(), false, pageViews());
-  syncCountries(g.__guessDb, countryPhotos());
-  syncObjects(g.__guessDb, objectPhotos());
-  syncAnimals(g.__guessDb, allAnimals as Animal[], animalPhotos());
-  syncFoods(g.__guessDb, foodImport as unknown as ImportedFood[], foodPhotos());
-  syncBrands(g.__guessDb, brandImport as unknown as ImportedBrand[], brandPhotos());
-  return g.__guessDb;
-}
-const db = () => libraryDb();
+/** A clue's facets plus its picture's level and region tag (after any hand check), so filters and pools can use them. */
+const withTags = (r: Pick<ClueRow, "level" | "reach">, facets: ClueRow["facets"]): ClueRow["facets"] => ({ ...facets, level: [r.level], reach: [r.reach] });
 
 type PlayItem = Item & { image: string; focus?: Focus; tiles?: true };
 /** A ladder section's answer: its playable photos, to build ladders from. */
@@ -186,32 +108,39 @@ type LadderItem = Item & { photos: { id: string; answerId: string; kind: string;
 
 /**
  * Clues that can be played in a section, with their difficulty for this
- * niche. While developing, before any photos are checked, unchecked faces
- * fill in so the game can be tried (rated by fame alone).
+ * niche. `useLearned` false leaves out what players taught (ratings and
+ * reports), so every copy of the server picks the same Daily. While
+ * developing, before any photos are checked, unchecked faces fill in so the
+ * game can be tried (rated by fame alone).
  */
-function playable(setup: GuessSetup, niche: string): PlayItem[] {
-  const rows = queryClues(db(), setup.library, setup.base);
+async function playable(L: Library, setup: GuessSetup, niche: string, useLearned = true): Promise<PlayItem[]> {
+  const rows = L.section(setup.library).query(setup.base);
   // Unchecked faces only stand in for the people library.
   if (rows.length >= 40 || !dev || setup.library !== "people") {
-    const local = nicheRatings(db(), niche);
+    const [stats, local] = useLearned ? await Promise.all([statsOf(setup.library), nicheOf(niche)]) : [new Map<string, ClueStats>(), new Map<string, NicheStats>()];
     const kindFacet = setup.clue.kindFacet;
-    const overrides = levelOverrides();
-    return rows.map((r) => ({
-      id: r.clueId,
-      answerId: r.answerId,
-      // A facet read from the photo itself (Guess the Animal's adult or baby photos).
-      facets: withTags(r, kindFacet ? { ...r.facets, [kindFacet]: [r.kind] } : r.facets, overrides),
-      image: r.media,
-      rating: contextualRating(r.rating, local.get(r.clueId)),
-      ...(r.focus ? { focus: r.focus } : {}),
-      ...(r.kind === "logo" ? { tiles: true as const } : {}),
-    }));
+    return rows
+      .filter((r) => !isReported(stats.get(r.clueId)))
+      .map((r) => ({
+        id: r.clueId,
+        answerId: r.answerId,
+        // A facet read from the photo itself (Guess the Animal's adult or baby photos).
+        facets: withTags(r, kindFacet ? { ...r.facets, [kindFacet]: [r.kind] } : r.facets),
+        image: r.media,
+        rating: contextualRating(stats.get(r.clueId)?.rating ?? r.rating, local.get(r.clueId)),
+        ...(r.focus ? { focus: r.focus } : {}),
+        ...(r.kind === "logo" ? { tiles: true as const } : {}),
+      }));
   }
-  const overrides = levelOverrides();
+  const src = await source();
+  const { clueIdFor, facetsOf } = src;
+  const overrides = src.levelOverrides();
+  const views = src.pageViews();
   const continentOf = (iso: string) => countryById(iso)?.continent;
-  return storedFaces()
+  return src
+    .storedFaces()
     .filter((f) => f.status !== "rejected")
-    .map((f) => ({ id: clueIdFor(f.image), answerId: f.id, facets: withTags({ answerId: f.id, ...faceTags(f, continentOf, pageViews()[f.qid]) }, facetsOf(f), overrides), image: f.image, rating: -f.fame }))
+    .map((f) => ({ id: clueIdFor(f.image), answerId: f.id, facets: withTags(tagsFor({ answerId: f.id, ...faceTags(f, continentOf, views[f.qid]) }, overrides), facetsOf(f)), image: f.image, rating: -f.fame }))
     .filter((x) => Object.entries(setup.base).every(([k, v]) => v.some((value) => x.facets[k]?.includes(value))));
 }
 
@@ -224,18 +153,18 @@ const hide = (x: PlayItem): Hidden => ({ id: x.id, image: x.image, ...(x.focus ?
  * its photos' ratings for this niche; its level and region tag are those of
  * its plainest photo (the flag or map), which is the country's own level.
  */
-function ladderPlayable(setup: GuessSetup, ladder: LadderSetup, niche: string): LadderItem[] {
-  const rows = queryClues(db(), setup.library, setup.base);
-  const local = nicheRatings(db(), niche);
-  const overrides = levelOverrides();
+async function ladderPlayable(L: Library, setup: GuessSetup, ladder: LadderSetup, niche: string, useLearned = true): Promise<LadderItem[]> {
+  const rows = L.section(setup.library).query(setup.base);
+  const [stats, local] = useLearned ? await Promise.all([statsOf(setup.library), nicheOf(niche)]) : [new Map<string, ClueStats>(), new Map<string, NicheStats>()];
   const byAnswer = new Map<string, LadderItem>();
   const rank = (l: string | undefined) => PICTURE_LEVELS.indexOf(l as PictureLevel);
   for (const r of rows) {
-    const item: LadderItem = byAnswer.get(r.answerId) ?? { id: r.answerId, answerId: r.answerId, facets: withTags(r, r.facets, overrides), rating: 0, photos: [] };
+    if (isReported(stats.get(r.clueId))) continue;
+    const item: LadderItem = byAnswer.get(r.answerId) ?? { id: r.answerId, answerId: r.answerId, facets: withTags(r, r.facets), rating: 0, photos: [] };
     // The easiest photo sets the level.
-    const tags = withTags(r, {}, overrides);
+    const tags = withTags(r, {});
     if (rank(tags.level?.[0]) < rank(item.facets.level?.[0])) item.facets = { ...item.facets, ...tags };
-    item.photos.push({ id: r.clueId, answerId: r.answerId, kind: r.kind, image: r.media, rating: contextualRating(r.rating, local.get(r.clueId)) });
+    item.photos.push({ id: r.clueId, answerId: r.answerId, kind: r.kind, image: r.media, rating: contextualRating(stats.get(r.clueId)?.rating ?? r.rating, local.get(r.clueId)) });
     byAnswer.set(r.answerId, item);
   }
   const finishers = ladder.steps[ladder.steps.length - 1];
@@ -254,46 +183,50 @@ function hideLadder(item: LadderItem, ladder: LadderSetup, rand: () => number, s
 /** The server's own puzzle number; clients may be a day either side because of time zones. */
 export const serverPuzzle = () => puzzleNumberFor(new Date());
 
-export function dailyClues(setup: GuessSetup, day: number): Hidden[] {
+/** A section's Daily Ten. Ratings learned from play are left out, so every copy of the server picks the same ten. */
+export async function dailyClues(setup: GuessSetup, day: number): Promise<Hidden[]> {
+  const L = await library();
   const ladder = setup.clue.ladder;
-  if (!ladder) return dailyRound(playable(setup, setup.slug), setup, day).map(hide);
+  if (!ladder) return dailyRound(await playable(L, setup, setup.slug, false), setup, day).map(hide);
   // The same ten countries, and the same photos of each, for everyone today.
   const rand = mulberry32(hash(`guess:${setup.slug}:daily-photos:${day}`));
-  return dailyRound(ladderPlayable(setup, ladder, setup.slug), setup, day).flatMap((x) => hideLadder(x, ladder, rand) ?? []);
+  return dailyRound(await ladderPlayable(L, setup, ladder, setup.slug, false), setup, day).flatMap((x) => hideLadder(x, ladder, rand) ?? []);
 }
 
 /** Recent ladders whose countries a new round avoids where it can: the last three rounds'. */
 const RECENT_LADDERS = 30;
 
 /** A fresh free-play round, avoiding clues (or, for a ladder, photos and recent answers) the player has seen where possible. */
-export function freeRound(setup: GuessSetup, choice: Choice, seen: string[], answer: AnswerMode = "typed") {
+export async function freeRound(setup: GuessSetup, choice: Choice, seen: string[], answer: AnswerMode = "typed") {
+  const L = await library();
   const ladder = setup.clue.ladder;
   if (!ladder) {
-    const items = playable(setup, nicheKey(setup, choice));
+    const items = await playable(L, setup, nicheKey(setup, choice));
     const pool = poolFor(items, setup, choice);
     const clues = pickRound(pool, setup, choice, Math.random, new Set(seen), choice.count).map(hide);
-    return { clues: answer === "pick" ? withOptions(setup, clues, items, choice) : clues, pool: pool.length };
+    return { clues: answer === "pick" ? await withOptions(L, setup, clues, items, nicheKey(setup, choice), choice) : clues, pool: pool.length };
   }
-  const items = ladderPlayable(setup, ladder, nicheKey(setup, choice));
+  const items = await ladderPlayable(L, setup, ladder, nicheKey(setup, choice));
   const pool = poolFor(items, setup, choice);
   const answerOf = new Map(items.flatMap((x) => x.photos.map((p) => [p.id, x.answerId] as const)));
   const recent = new Set(seen.slice(-RECENT_LADDERS).flatMap((id) => ladderPhotoIds(id).flatMap((p) => answerOf.get(p) ?? [])));
   const seenPhotos = new Set(seen.flatMap(ladderPhotoIds));
   const clues = pickRound(pool, setup, choice, Math.random, recent, choice.count).flatMap((x) => hideLadder(x, ladder, Math.random, seenPhotos) ?? []);
-  return { clues: answer === "pick" ? withOptions(setup, clues, items, choice) : clues, pool: pool.length };
+  return { clues: answer === "pick" ? await withOptions(L, setup, clues, items, nicheKey(setup, choice), choice) : clues, pool: pool.length };
 }
 
 /** The exact clues of a challenge link, in order, leaving out any no longer in play. A pick challenge brings each clue's four names. */
-export function challengeRound(setup: GuessSetup, challenge: Challenge, choice: Choice = EVERYONE) {
+export async function challengeRound(setup: GuessSetup, challenge: Challenge, choice: Choice = EVERYONE) {
+  const L = await library();
   const ladder = setup.clue.ladder;
   if (ladder) {
-    const clues = challenge.ids.flatMap((id) => ladderOf(setup, id)?.hidden ?? []);
-    return { clues: challenge.answer === "pick" ? withOptions(setup, clues, ladderPlayable(setup, ladder, setup.slug), choice) : clues };
+    const clues = challenge.ids.flatMap((id) => ladderOf(L, setup, id)?.hidden ?? []);
+    return { clues: challenge.answer === "pick" ? await withOptions(L, setup, clues, await ladderPlayable(L, setup, ladder, setup.slug), setup.slug, choice) : clues };
   }
-  const items = playable(setup, setup.slug);
+  const items = await playable(L, setup, setup.slug);
   const byId = new Map(items.map((x) => [x.id, x]));
   const clues = challenge.ids.flatMap((id) => (byId.has(id) ? [hide(byId.get(id)!)] : []));
-  return { clues: challenge.answer === "pick" ? withOptions(setup, clues, items, choice) : clues };
+  return { clues: challenge.answer === "pick" ? await withOptions(L, setup, clues, items, setup.slug, choice) : clues };
 }
 
 /**
@@ -303,17 +236,23 @@ export function challengeRound(setup: GuessSetup, challenge: Challenge, choice: 
  * and ratings only to the nearest hundred, so a challenge's friend gets the
  * same four names as the sender.
  */
-function withOptions(setup: GuessSetup, clues: Hidden[], items: Item[], choice: Choice): Hidden[] {
-  const names = new Map(namesIn(db(), setup.library).map((n) => [n.id, n.name]));
-  // People: gender from their tags, else from the committed Wikidata list (`npm run genders`), so decoys always match it.
-  const genders = allGenders as Record<string, string>;
-  const genderOf = new Map<string, string>();
-  if (setup.library === "people") {
-    for (const f of storedFaces()) {
-      const g = f.tags?.gender?.[0] ?? genders[f.qid];
-      if (g) genderOf.set(f.id, g);
-      // Developing with unchecked faces: their names come from the face list.
-      if (dev && !names.has(f.id)) names.set(f.id, f.name);
+type CandidatePool = { all: Map<string, PickCandidate>; pool: PickCandidate[] };
+
+async function withOptions(L: Library, setup: GuessSetup, clues: Hidden[], items: Item[], itemsNiche: string, choice: Choice): Promise<Hidden[]> {
+  const sec = L.section(setup.library);
+  let names = sec.nameOf;
+  // People: gender from their tags, else from the Wikidata list (`npm run genders`), so decoys always match it.
+  let genderOf = sec.genders;
+  // Developing with unchecked faces: their names and genders come from the face list.
+  if (dev && setup.library === "people" && !onCloudflare()) {
+    names = new Map(names);
+    genderOf = new Map(genderOf);
+    const src = await source();
+    const wikidata = src.genders();
+    for (const f of src.storedFaces()) {
+      const g = f.tags?.gender?.[0] ?? wikidata[f.qid];
+      if (g && !genderOf.has(f.id)) genderOf.set(f.id, g);
+      if (!names.has(f.id)) names.set(f.id, f.name);
     }
   }
   const candidate = (x: Pick<Item, "answerId" | "facets" | "rating">): PickCandidate | null => {
@@ -330,61 +269,89 @@ function withOptions(setup: GuessSetup, clues: Hidden[], items: Item[], choice: 
     }
     return out;
   };
-  const all = byAnswer(items);
-  const filtered = byAnswer(matching(items, setup, choice));
-  const pool = [...(filtered.size >= 12 ? filtered : all).values()];
-  return clues.map((h) => {
-    const r = clue(setup, h.id);
-    const answer = r && (all.get(r.answerId) ?? candidate({ answerId: r.answerId, facets: r.facets, rating: r.rating }));
-    return answer ? { ...h, options: pickOptions(answer, pool, h.id) } : h;
+  // The same for every round of these filters until ratings are read again, so worked out once per copy of the server.
+  const { all, pool } = await remember<CandidatePool>(`p:${setup.slug}:${itemsNiche}:${JSON.stringify(choice.facets)}`, async () => {
+    const all = byAnswer(items);
+    const filtered = byAnswer(matching(items, setup, choice));
+    // In pickOptions' own order already, so its sort costs next to nothing for each clue.
+    const pool = [...(filtered.size >= 12 ? filtered : all).values()].sort((a, b) => (a.answerId < b.answerId ? -1 : a.answerId > b.answerId ? 1 : 0));
+    return { all, pool };
   });
+  const out: Hidden[] = [];
+  for (const h of clues) {
+    const r = await clue(L, setup, h.id);
+    const answer = r && (all.get(r.answerId) ?? candidate({ answerId: r.answerId, facets: r.facets, rating: r.rating }));
+    out.push(answer ? { ...h, options: pickOptions(answer, pool, h.id) } : h);
+  }
+  return out;
 }
 
-export const options = (setup: GuessSetup, q: URLSearchParams) => {
+/**
+ * The menu's counts for a section and its filters. Counting every filter's
+ * choices over a big section takes longer than the free plan allows per
+ * visit, and the counts barely move, so each copy of the server keeps them
+ * for five minutes.
+ */
+const MENU_TTL = dev ? 0 : 5 * 60_000;
+const menus = new Map<string, { at: number; value: Promise<ReturnType<typeof menuCounts>> }>();
+
+export function options(setup: GuessSetup, q: URLSearchParams) {
   const choice = parseChoice(setup, q);
   const niche = nicheKey(setup, choice);
-  return setup.clue.ladder ? menuCounts(ladderPlayable(setup, setup.clue.ladder, niche), setup, choice) : menuCounts(playable(setup, niche), setup, choice);
-};
+  const key = `${setup.slug}?${q}`;
+  const hit = menus.get(key);
+  if (hit && Date.now() - hit.at < MENU_TTL) return hit.value;
+  const value = (async () => {
+    const L = await library();
+    return setup.clue.ladder ? menuCounts(await ladderPlayable(L, setup, setup.clue.ladder, niche), setup, choice) : menuCounts(await playable(L, setup, niche), setup, choice);
+  })();
+  value.catch(() => menus.delete(key));
+  if (menus.size > 500) menus.clear();
+  menus.set(key, { at: Date.now(), value });
+  return value;
+}
 
 /* ---------- One clue ---------- */
 
 /**
  * A ladder of this section from its id (its photo ids in order): every photo
- * must exist, show the same answer and still be in play. A single photo id
- * is a ladder of one, which is how a reported photo is looked up.
+ * must be in play and show the same answer. A single photo id is a ladder
+ * of one, which is how a reported photo is looked up.
  */
-function ladderOf(setup: GuessSetup, id: string): { rows: ClueRow[]; hidden: Hidden } | null {
+function ladderOf(L: Library, setup: GuessSetup, id: string): { rows: ClueRow[]; hidden: Hidden } | null {
   const ids = ladderPhotoIds(id);
   if (!ids.length || ids.length > 6) return null;
-  const rows = ids.map((x) => getClue(db(), x));
+  const sec = L.section(setup.library);
+  const rows = ids.map((x) => sec.clue(x));
   if (rows.some((r) => !r || r.answerId !== rows[0]!.answerId)) return null;
   const ok = rows as ClueRow[];
-  const playableIds = new Set(queryClues(db(), setup.library, setup.base).map((r) => r.clueId));
-  if (!ok.every((r) => playableIds.has(r.clueId))) return null;
   return { rows: ok, hidden: { id: ladderId(ok.map((r) => ({ id: r.clueId }))), image: ok[0].media, steps: ok.map((r) => r.media) } };
 }
 
 /** A clue of this section, or null (unknown, or from another section). For a ladder, its first photo's row. */
-function clue(setup: GuessSetup, clueId: string): ClueRow | null {
+async function clue(L: Library, setup: GuessSetup, clueId: string): Promise<ClueRow | null> {
+  const sec = L.section(setup.library);
   if (setup.clue.ladder) {
-    const rows = ladderPhotoIds(clueId).map((x) => getClue(db(), x));
+    const rows = ladderPhotoIds(clueId).map((x) => sec.clue(x));
     const first = rows[0];
-    return first && rows.every((r) => r && r.answerId === first.answerId) && db().prepare("SELECT 1 FROM answers WHERE id = ? AND section = ?").get(first.answerId, setup.library) ? first : null;
+    return first && rows.every((r) => r && r.answerId === first.answerId) ? first : null;
   }
-  const row = getClue(db(), clueId);
+  const row = sec.clue(clueId);
   if (row) return Object.entries(setup.base).every(([k, v]) => v.some((value) => row.facets[k]?.includes(value))) ? row : null;
   // Developing without checked photos: unchecked faces stand in (see playable).
-  if (!dev || setup.library !== "people") return null;
-  const f = storedFaces().find((x) => clueIdFor(x.image) === clueId);
-  return f ? { clueId, answerId: f.id, name: f.name, aliases: f.aliases, fame: f.fame, rating: 1500, plays: 0, kind: "photo", ...faceTags(f, (iso) => countryById(iso)?.continent, pageViews()[f.qid]), media: f.image, credit: f.credit, facets: facetsOf(f) } : null;
+  if (!dev || setup.library !== "people" || onCloudflare()) return null;
+  const src = await source();
+  const { clueIdFor, facetsOf } = src;
+  const f = src.storedFaces().find((x) => clueIdFor(x.image) === clueId);
+  return f ? { clueId, answerId: f.id, name: f.name, aliases: f.aliases, fame: f.fame, rating: 1500, plays: 0, kind: "photo", ...faceTags(f, (iso) => countryById(iso)?.continent, src.pageViews()[f.qid]), media: f.image, credit: f.credit, facets: facetsOf(f) } : null;
 }
 
 /** A clue's answer and credits. A ladder's id brings all its photos, each with its own credit. */
-function revealed(setup: GuessSetup, r: ClueRow, id = r.clueId): Revealed {
+function revealed(sec: SectionIndex, setup: GuessSetup, r: ClueRow, id = r.clueId): Revealed {
   const out: Revealed = { id, image: r.media, name: r.name, tag: setup.tag(r.facets), credit: r.credit as Revealed["credit"], ...(r.focus ? { focus: r.focus } : {}), ...(r.kind === "logo" ? { tiles: true as const } : {}) };
   if (!setup.clue.ladder) return out;
   const steps = ladderPhotoIds(id).flatMap((x) => {
-    const p = getClue(db(), x);
+    const p = sec.clue(x);
     return p ? [{ id: p.clueId, image: p.media, kind: p.kind, credit: p.credit as Revealed["credit"] }] : [];
   });
   return { ...out, steps };
@@ -399,49 +366,62 @@ type PlayInfo = { seconds: number; hint: boolean; niche: string; step?: number; 
  * correct answer (timed from when it appeared), so each photo learns how
  * revealing it is. On a miss every photo shown counts as missed.
  */
-function record(setup: GuessSetup, clueId: string, correct: boolean, play: PlayInfo) {
+async function record(L: Library, setup: GuessSetup, clueId: string, correct: boolean, play: PlayInfo) {
   // Picking from four is much easier than naming, so it would skew how hard a photo looks.
   if (play.pick) return;
+  const sec = L.section(setup.library);
+  const entry = (id: string, p: PlayEntry["play"], clock: number): PlayEntry[] => {
+    const row = sec.clue(id);
+    return row ? [{ clueId: id, section: setup.library, prior: row.rating, play: p, clock }] : [];
+  };
   const ladder = setup.clue.ladder;
   // A zoom reveal's clock can differ from the usual 15s (a stepped zoom runs its steps' length).
-  if (!ladder) return recordPlay(db(), clueId, { correct, seconds: play.seconds, hint: play.hint }, setup.clue.reveal === "zoom" ? clockFor(setup) : SECONDS, play.niche);
+  if (!ladder) {
+    return recordPlays(await store(), entry(clueId, { correct, seconds: play.seconds, hint: play.hint }, setup.clue.reveal === "zoom" ? clockFor(setup) : SECONDS), play.niche);
+  }
   const ids = ladderPhotoIds(clueId);
   const step = Math.min(ids.length, Math.max(1, Math.round(Number(play.step) || 1)));
-  ids.slice(0, step).forEach((id, i) => {
+  const entries = ids.slice(0, step).flatMap((id, i) => {
     const last = i === step - 1;
     const seconds = last ? Math.max(0, play.seconds - i * ladder.stepSeconds) : ladder.stepSeconds;
-    recordPlay(db(), id, { correct: correct && last, seconds, hint: play.hint }, ladder.stepSeconds, play.niche);
+    return entry(id, { correct: correct && last, seconds, hint: play.hint }, ladder.stepSeconds);
   });
+  return recordPlays(await store(), entries, play.niche);
 }
 
 /** Checks a typed answer; a correct one counts as a play for the clue's ratings (overall and in its niche). */
-export function guess(setup: GuessSetup, clueId: string, typed: string, play: PlayInfo) {
-  const r = clue(setup, clueId);
+export async function guess(setup: GuessSetup, clueId: string, typed: string, play: PlayInfo) {
+  const L = await library();
+  const r = await clue(L, setup, clueId);
   if (!r) return null;
-  const verdict = judge(typed.slice(0, 80), { id: r.answerId, name: r.name, aliases: r.aliases }, namesIn(db(), setup.library));
+  const sec = L.section(setup.library);
+  const verdict = judge(typed.slice(0, 80), { id: r.answerId, name: r.name, aliases: r.aliases }, sec.names);
   if (!verdict.correct) return verdict;
-  record(setup, clueId, true, play);
-  return { ...verdict, clue: revealed(setup, r, clueId) };
+  await record(L, setup, clueId, true, play);
+  return { ...verdict, clue: revealed(sec, setup, r, clueId) };
 }
 
 /** The hint: the answer's tag (sport, role…) and initials. */
-export function hint(setup: GuessSetup, clueId: string) {
-  const r = clue(setup, clueId);
+export async function hint(setup: GuessSetup, clueId: string) {
+  const r = await clue(await library(), setup, clueId);
   return r ? { label: setup.tag(r.facets), initials: initials(r.name) } : null;
 }
 
 /** Shows the answer. `missed` records the clue as a miss for its ratings. */
-export function reveal(setup: GuessSetup, clueId: string, missed: boolean, play: PlayInfo) {
-  const r = clue(setup, clueId);
+export async function reveal(setup: GuessSetup, clueId: string, missed: boolean, play: PlayInfo) {
+  const L = await library();
+  const r = await clue(L, setup, clueId);
   if (!r) return null;
-  if (missed) record(setup, clueId, false, play);
-  return { clue: revealed(setup, r, clueId) };
+  if (missed) await record(L, setup, clueId, false, play);
+  return { clue: revealed(L.section(setup.library), setup, r, clueId) };
 }
 
 /** A player flagged the photo as wrong or unusable; enough reports take it out of play. For a ladder, report one photo by its own id. */
-export function report(setup: GuessSetup, clueId: string) {
-  if (!clue(setup, clueId) || ladderPhotoIds(clueId).length !== 1) return null;
-  reportClue(db(), clueId);
+export async function report(setup: GuessSetup, clueId: string) {
+  const L = await library();
+  if (!(await clue(L, setup, clueId)) || ladderPhotoIds(clueId).length !== 1) return null;
+  const row = L.section(setup.library).clue(clueId);
+  if (row) await reportClue(await store(), clueId, setup.library, row.rating);
   return { ok: true };
 }
 
@@ -456,19 +436,22 @@ export const nicheFor = (setup: GuessSetup, query: unknown) => nicheKey(setup, p
  * them; they never reach a phone before a photo ends), and the section's
  * names so a typo isn't forgiven when it's as close to someone else.
  */
-export function roomRound(setup: GuessSetup, choice: Choice): { clues: RoomClue[]; names: Named[] } {
+export async function roomRound(setup: GuessSetup, choice: Choice): Promise<{ clues: RoomClue[]; names: Named[] }> {
+  const L = await library();
+  const sec = L.section(setup.library);
   const count = Math.max(...ROOM.photoChoices) + ROOM.spares;
   const ladder = setup.clue.ladder;
   const picked = ladder
-    ? pickRound(poolFor(ladderPlayable(setup, ladder, nicheKey(setup, choice)), setup, choice), setup, choice, Math.random, new Set(), count).flatMap(
+    ? pickRound(poolFor(await ladderPlayable(L, setup, ladder, nicheKey(setup, choice)), setup, choice), setup, choice, Math.random, new Set(), count).flatMap(
         (x) => hideLadder(x, ladder, Math.random)?.id ?? [],
       )
-    : pickRound(poolFor(playable(setup, nicheKey(setup, choice)), setup, choice), setup, choice, Math.random, new Set(), count).map((x) => x.id);
-  const clues = picked.flatMap((id) => {
-    const r = clue(setup, id);
-    return r ? [{ ...revealed(setup, r, id), answerId: r.answerId, aliases: r.aliases }] : [];
-  });
-  return { clues, names: namesIn(db(), setup.library) };
+    : pickRound(poolFor(await playable(L, setup, nicheKey(setup, choice)), setup, choice), setup, choice, Math.random, new Set(), count).map((x) => x.id);
+  const clues: RoomClue[] = [];
+  for (const id of picked) {
+    const r = await clue(L, setup, id);
+    if (r) clues.push({ ...revealed(sec, setup, r, id), answerId: r.answerId, aliases: r.aliases });
+  }
+  return { clues, names: sec.names };
 }
 
 /* ---------- The Pixiq Daily ---------- */
@@ -480,17 +463,19 @@ export type DailyCandidate = { id: string; answerId: string; image: string; kind
  * A section's pictures for the Daily: what its unfiltered play allows (grown
  * animals, no dog breeds…), every level, with each picture's level and
  * region tag. Guess the Country gives only its photos that stand alone
- * (`kinds`: a landmark, the flag or the map), one per photo.
+ * (`kinds`: a landmark, the flag or the map), one per photo. Ratings are the
+ * library's own, not learned ones, so every copy of the server picks the
+ * same six.
  */
-export function dailyCandidates(slug: GuessSlug, kinds?: string[]): DailyCandidate[] {
+export async function dailyCandidates(slug: GuessSlug, kinds?: string[]): Promise<DailyCandidate[]> {
+  const L = await library();
   const setup = SETUPS[slug];
   const tagged = (x: Pick<Item, "facets">) => ({ level: (x.facets.level?.[0] ?? "medium") as PictureLevel, reach: (x.facets.reach?.[0] ?? "global") as Reach });
   if (setup.clue.ladder) {
-    const overrides = levelOverrides();
-    const rows = queryClues(db(), setup.library, setup.base).filter((r) => !kinds || kinds.includes(r.kind));
-    return rows.map((r) => ({ id: r.clueId, answerId: r.answerId, image: r.media, kind: r.kind, rating: r.rating, section: slug, ...tagged({ facets: withTags(r, r.facets, overrides) }) }));
+    const rows = L.section(setup.library).query(setup.base).filter((r) => !kinds || kinds.includes(r.kind));
+    return rows.map((r) => ({ id: r.clueId, answerId: r.answerId, image: r.media, kind: r.kind, rating: r.rating, section: slug, ...tagged({ facets: withTags(r, r.facets) }) }));
   }
-  return matching(playable(setup, setup.slug), setup, EVERYONE).map((x) => ({
+  return matching(await playable(L, setup, setup.slug, false), setup, EVERYONE).map((x) => ({
     id: x.id,
     answerId: x.answerId,
     image: x.image,
@@ -503,9 +488,11 @@ export function dailyCandidates(slug: GuessSlug, kinds?: string[]): DailyCandida
 }
 
 /** A Daily picture's answer, for judging and the results: its names, a short tag, its credit, and the names of everyone else in its library. */
-export function dailyAnswer(slug: GuessSlug, clueId: string) {
+export async function dailyAnswer(slug: GuessSlug, clueId: string) {
+  const L = await library();
   const setup = SETUPS[slug];
-  const r = clue(setup, clueId);
+  const r = await clue(L, setup, clueId);
   if (!r) return null;
-  return { answerId: r.answerId, name: r.name, aliases: r.aliases, tag: setup.tag(r.facets), credit: r.credit as Revealed["credit"], everyone: namesIn(db(), setup.library) };
+  return { answerId: r.answerId, name: r.name, aliases: r.aliases, tag: setup.tag(r.facets), credit: r.credit as Revealed["credit"], everyone: L.section(setup.library).names };
 }
+

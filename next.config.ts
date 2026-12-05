@@ -2,11 +2,12 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   /* config options here */
-  cacheComponents: true,
+  // Cache Components (and partial prefetching, which needs them) are off: OpenNext can't run them on
+  // Cloudflare Workers yet (pages hang). Every page is still built ahead of time. Turn back on once
+  // https://github.com/opennextjs/opennextjs-cloudflare/pull/1318 ships.
   // Live rooms are tested with phones on the same Wi-Fi, which reach the dev server by the laptop's local address.
   // `npm run phone` opens it anywhere through a Cloudflare quick tunnel (*.trycloudflare.com).
   allowedDevOrigins: ["192.168.*.*", "10.*.*.*", "172.*.*.*", "*.local", "*.trycloudflare.com"],
-  partialPrefetching: true,
   // Who's That? became Guess Celebrity, Athlete and YouTuber, and those became one Faces topic
   // with Athletes, Celebrities and Creators as themes. Old links keep working, filters and all.
   async redirects() {

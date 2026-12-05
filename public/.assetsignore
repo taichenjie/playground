@@ -1,0 +1,8 @@
+# Guess photos are served from Cloudflare R2 (NEXT_PUBLIC_FACES_BASE_URL),
+# so the local copies never go up with the site. See the README.
+faces/
+countries/
+objects/
+animals/
+foods/
+brands/

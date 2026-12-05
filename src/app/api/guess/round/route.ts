@@ -22,16 +22,16 @@ export async function POST(request: Request) {
     if (!Number.isInteger(day) || Math.abs(day - serverPuzzle()) > 1) {
       return Response.json({ error: "That day isn’t available" }, { status: 400 });
     }
-    return Response.json({ clues: dailyClues(setup, day) });
+    return Response.json({ clues: await dailyClues(setup, day) });
   }
   if (body.mode === "free") {
     const seen = Array.isArray(body.seen) ? body.seen.filter((s): s is string => typeof s === "string").slice(-150) : [];
-    return Response.json(freeRound(setup, parseChoice(setup, q), seen, parseAnswerMode(body.answer)));
+    return Response.json(await freeRound(setup, parseChoice(setup, q), seen, parseAnswerMode(body.answer)));
   }
   if (body.mode === "challenge") {
     const challenge = parseChallenge(q);
     if (!challenge) return Response.json({ error: "That challenge link is broken" }, { status: 400 });
-    return Response.json(challengeRound(setup, challenge, parseChoice(setup, q)));
+    return Response.json(await challengeRound(setup, challenge, parseChoice(setup, q)));
   }
   return Response.json({ error: "Unknown mode" }, { status: 400 });
 }

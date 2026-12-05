@@ -2,7 +2,7 @@
 
 # PIXIQ
 
-An entertainment site of short games in Next.js 16 (App Router, cacheComponents, Turbopack), React 19, Tailwind 4 and Motion. The site is Guess-only: Guess the Face, Country, Object, Animal, Food and Brand, plus the Pixiq Daily of 6 (`/daily`) and live rooms. Daily Games, Music & TV and Sports were removed in December 2026. Section metadata lives in `src/features/sections.ts`, and each section's games live in `src/features/<section>/`. The README covers scripts, the photo pipeline and the project structure.
+An entertainment site of short games in Next.js 16 (App Router, Turbopack; Cache Components off until OpenNext supports them on Cloudflare), React 19, Tailwind 4 and Motion. The site is Guess-only: Guess the Face, Country, Object, Animal, Food and Brand, plus the Pixiq Daily of 6 (`/daily`) and live rooms. Daily Games, Music & TV and Sports were removed in December 2026. Section metadata lives in `src/features/sections.ts`, and each section's games live in `src/features/<section>/`. The README covers scripts, the photo pipeline and the project structure.
 
 ## Standing rules
 
@@ -22,6 +22,7 @@ An entertainment site of short games in Next.js 16 (App Router, cacheComponents,
 
 - Pure game rules go in `logic.ts` files, with `logic.test.ts` beside them (Node's test runner, relative `.ts` imports). UI goes in `components/`.
 - Before calling work done, run `npm run check` (lint, typecheck, tests, build) and test in the browser with the `playground-dev` launch config (port 3000).
+- Hosting is Cloudflare Workers on the free plan via OpenNext (README, "Going live on Cloudflare"). Keep each request well under 10 ms of CPU: the Guess library is held in memory, only learning goes to D1. Deploys run from the laptop (`npm run cf:deploy`), because the photo checks live in `data/guess.db`.
 - The Pixiq Daily uses `puzzleNumberFor` from `src/lib/daily.ts`. Puzzle #1 is 2026-11-24.
 - Self-hosted fonts in `src/app/fonts` (OFL licences included). Don't use `next/font/google`.
 

@@ -2,7 +2,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { clearReports, clueReviews } from "@/lib/guess/db";
 import { SECTION, clueIdFor, syncFaces, type StoredFace } from "@/features/whos-that/library";
-import { libraryDb, pageViews, storedFaces } from "@/features/guess/server";
+import { libraryDb, pageViews, storedFaces } from "@/features/guess/source";
 
 /*
  * Development-only endpoint behind the /guess/review page. Lists every

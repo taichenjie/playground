@@ -22,7 +22,7 @@ export async function POST(request: Request) {
   if (!ROOMS_SECRET) return Response.json({ error: "Live rooms aren’t set up here yet" }, { status: 503 });
 
   const choice = parseChoice(setup, new URLSearchParams(String(body.query ?? "")));
-  const { clues, names } = roomRound(setup, choice);
+  const { clues, names } = await roomRound(setup, choice);
   if (clues.length < MIN_CLUES) return Response.json({ error: `Not enough ${plural(setup)} for this mix` }, { status: 400 });
 
   try {

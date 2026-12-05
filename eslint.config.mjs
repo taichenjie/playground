@@ -14,6 +14,8 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // Wrangler's local build output for the rooms server.
     "**/.wrangler/**",
+    // The Cloudflare build (OpenNext).
+    ".open-next/**",
   ]),
 ]);
 

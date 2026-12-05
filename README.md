@@ -31,6 +31,11 @@ npm run dev      # start the dev server at http://localhost:3000
 | `npm run typecheck` | Generates route types, then runs `tsc --noEmit`      |
 | `npm run build`     | Production build                                     |
 | `npm run start`     | Serves the production build (run `build` first)      |
+| `npm run library`   | Exports the playable Guess library for the Cloudflare build (see Going live on Cloudflare) |
+| `npm run cf:preview` | Runs the Cloudflare build on the laptop, nothing uploaded |
+| `npm run cf:deploy` | Builds and uploads the site to Cloudflare            |
+| `npm run cf:db`     | Creates or updates the D1 database's tables on Cloudflare |
+| `npm run rooms:deploy` | Uploads the live rooms server to Cloudflare       |
 | `npm run test`      | Unit tests (Node's built-in test runner)             |
 | `npm run words`     | Regenerates the Word Guess dictionary from `answers.ts` + `word-list` |
 | `npm run check`     | Lint, type-check, test and build in one go           |
@@ -377,7 +382,9 @@ Code lives in `src/lib/guess/`:
 - `levels.ts`: picture levels (Easy, Medium, Hard) and region tags.
 - `rating.ts`: per-photo difficulty ratings. They start from fame, then learn from every correct answer and miss.
 - `quality.ts`: automatic photo checks.
-- `db.ts`: the library database, including per-niche ratings.
+- `db.ts`: the library database on the laptop (SQLite), synced with the JSON lists.
+- `library.ts`: the library as the game reads it, in memory (the playable answers and photos).
+- `store.ts`: what is learned from play (ratings, per-niche ratings, plays, reports), on local SQLite or Cloudflare D1.
 
 **Sections.** A Guess section is a setup in `src/features/guess/setups.ts`: which part of the library it plays, its filters, how a round is spread out (caps such as "at most three singers"), how the photo is revealed, and its wording. Everything else is shared in `src/features/guess/`: the hub at `/guess`, one page per section at `/guess/<slug>` with its Daily Ten (own streak per section) and free play with combinable filters, the play screen, the results page and challenge links. `logic.ts` holds the pure rules (tested in `logic.test.ts`) and `server.ts` the server side behind `/api/guess/*`. Old Who's That? links redirect (see `next.config.ts`).
 
@@ -392,11 +399,11 @@ Code lives in `src/lib/guess/`:
 
 **Niche ratings.** Every play is logged with its niche: the section and its filters, e.g. `athlete?sport=Football`. Each clue keeps a rating per niche next to its overall one. A niche's rating starts counting after 5 plays in that niche and takes over fully at 20 (`contextualRating` in `rating.ts`), so Easy and Hard inside a niche follow how that niche's players actually do.
 
-**Database.** The library is stored in SQLite at `data/guess.db`, which is git-ignored. Change the location with `GUESS_DB_PATH`. It uses Node's built-in `node:sqlite` driver, so it needs Node 22.5 or later. The people library (`src/features/whos-that/`, which began as Who's That?) copies `faces.json` into it automatically whenever that file changes. At launch the same schema moves to hosted SQLite (Cloudflare D1 or Turso).
+**Database.** On the laptop the library is stored in SQLite at `data/guess.db`, which is git-ignored. Change the location with `GUESS_DB_PATH`. It uses Node's built-in `node:sqlite` driver, so it needs Node 22.5 or later. Each section copies its JSON lists (`faces.json`, `photos.json`…) into it automatically whenever they change, and `npm run photos:check` saves its results there. The game reads the library from memory (`library.ts`); only what players teach it (`clue_stats`, `niche_ratings`, `plays`; see `store.ts`) is written while people play. On Cloudflare the library ships inside the site and the learning tables live in D1 (see Going live on Cloudflare). A clue's `rating` in the library is its starting rating; learned ratings sit on top of it in `clue_stats`. The Daily Ten and the Pixiq Daily use starting ratings only, so every copy of the server picks the same pictures.
 
 **Photo checks.** Run `npm run photos:check` (add `--all` to re-measure everything). It measures size, exposure and sharpness, and for people the face: exactly one, detected clearly, big enough in the square the game shows, eyes and mouth not covered (dark glasses, masks, microphones). Photos that pass go into play with no manual review; only a rejection on the review page overrides them. Run it after `npm run faces` adds photos, because new photos don't play until they're checked. Face detection uses the Human library (dev-only, with its models bundled, so nothing is fetched). To check the checks by eye, `node scripts/lib/contact-sheet.ts failed` makes contact sheets in `data/sheets/`.
 
-**Player reports.** Players can report a photo; three reports take it out of play.
+**Player reports.** Players can report a photo; three reports take it out of play (counted in `clue_stats`). On the laptop the review pages show them and Allow clears them. Reports made on the Cloudflare site stay in D1 for now.
 
 ## Pixiq Daily (/daily)
 
@@ -428,12 +435,68 @@ API at `/api/daily`):
 prints a link like `https://some-words.trycloudflare.com/?key=…`. Open it on a
 phone anywhere (no shared Wi-Fi needed). The link changes each run and works
 only while the command runs and the laptop is awake. The key in the link locks
-the site to whoever has it (`src/proxy.ts`); the laptop itself never needs it.
+the site to whoever has it (`src/proxy.ts`, which also locks the Cloudflare
+test site with `SITE_KEY`); the laptop itself never needs it.
 Review saves go into the files on the laptop, as with `npm run dev`.
 
 Needs `cloudflared` once: `winget install --id Cloudflare.cloudflared`, then a
 new terminal. No Cloudflare account or login. Live rooms don't work over the
 link yet (the rooms server isn't tunnelled).
+
+## Going live on Cloudflare
+
+The site runs on Cloudflare Workers through OpenNext (`@opennextjs/cloudflare`),
+sized for the **free plan** ($0: 100,000 visits a day, 10 ms of computer time
+per visit, D1 and R2 free tiers):
+
+- **Pages** are all built ahead of time and served from the Worker's static
+  assets (`open-next.config.ts`), so a page view costs almost nothing.
+- **The Guess library** (answers and playable photos) ships inside the Worker:
+  `npm run library` exports it from `data/guess.db` to
+  `cloudflare/guess-library.json` (git-ignored), and `cloudflare/worker.ts`
+  loads it once when a copy of the Worker starts. Picking a round reads no
+  database. That's why deploys run from the laptop: the photo checks live in
+  `data/guess.db` there.
+- **What players teach the engine** (ratings, plays, reports) goes to the D1
+  database `pixiq` (`migrations/`). Each copy of the Worker re-reads it at most
+  every 30 seconds, to stay within D1's free reads.
+- **Photos** come from R2 (`NEXT_PUBLIC_FACES_BASE_URL`, see Setting up
+  Cloudflare R2). The local copies in `public/` are never uploaded with the
+  site (`public/.assetsignore`).
+- **Private while testing.** With the `SITE_KEY` secret set, the site is
+  locked to people who open its link with `?key=…` once (`src/proxy.ts`).
+- Cache Components are off in `next.config.ts`, because OpenNext can't run
+  them on Workers yet.
+
+First time, on the laptop:
+
+1. `npx wrangler login` (opens Cloudflare in the browser).
+2. `npx wrangler d1 create pixiq`, and paste the `database_id` it prints into
+   `wrangler.jsonc`.
+3. `npm run cf:db` creates D1's tables.
+4. `npm run faces:upload` so every photo is in R2, and make sure `.env.local`
+   has `NEXT_PUBLIC_FACES_BASE_URL`.
+5. `npx wrangler secret put SITE_KEY` and type a long random word: the key
+   that keeps the test site private. If it asks to create the Worker
+   `pixiq`, answer yes. Do this before the first deploy, so the site is
+   never open.
+6. `npm run cf:deploy` builds and uploads. It prints the address,
+   `https://pixiq.<your-subdomain>.workers.dev`. Open it once with
+   `?key=<SITE_KEY>` on each device.
+
+After that, `npm run cf:deploy` again whenever the site or the photos change.
+`npm run cf:preview` runs the Cloudflare build on the laptop first
+(http://localhost:8787) without uploading anything. The Cloudflare dashboard
+(Workers → pixiq → Observability) shows each request's CPU time; anything
+regularly over 10 ms would need the $5 plan. To make the site public later,
+delete the secret (`npx wrangler secret delete SITE_KEY`).
+
+Live rooms are optional for testing: `npm run rooms:deploy` puts the room
+server up, then set the same `ROOMS_SECRET` on both Workers
+(`npx wrangler secret put ROOMS_SECRET`, and again with
+`-c workers/rooms/wrangler.jsonc`), `ROOMS_URL` on the site
+(`npx wrangler secret put ROOMS_URL`) and `NEXT_PUBLIC_ROOMS_URL` (its `wss://`
+address) in `.env.local` before deploying the site.
 
 ## Live rooms (Guess: Play with friends)
 

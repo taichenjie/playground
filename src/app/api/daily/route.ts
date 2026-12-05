@@ -17,14 +17,14 @@ export async function POST(request: Request) {
   if (!Number.isInteger(day) || day < 1 || Math.abs(day - serverPuzzle()) > 1) {
     return Response.json({ error: "That day isn’t available" }, { status: 400 });
   }
-  if (body.action === "pictures") return Response.json({ pictures: dailyPictures(day) });
-  if (body.action === "answers") return Response.json({ answers: dailyAnswers(day) });
+  if (body.action === "pictures") return Response.json({ pictures: await dailyPictures(day) });
+  if (body.action === "answers") return Response.json({ answers: await dailyAnswers(day) });
   if (body.action === "guess") {
     const slot = Number(body.slot);
     if (!Number.isInteger(slot) || slot < 0 || slot >= DAILY.pictures || typeof body.typed !== "string") {
       return Response.json({ error: "Bad guess" }, { status: 400 });
     }
-    const out = dailyGuess(day, slot, body.typed);
+    const out = await dailyGuess(day, slot, body.typed);
     return out ? Response.json(out) : Response.json({ error: "Unknown picture" }, { status: 404 });
   }
   return Response.json({ error: "Unknown action" }, { status: 400 });

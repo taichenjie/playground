@@ -63,3 +63,8 @@ next-env.d.ts
 /public/foods/
 # Guess the Brand photos and logos: rebuilt by `npm run brands`, hosted on Cloudflare R2
 /public/brands/
+
+# Cloudflare build (OpenNext) and the Guess library export for it (`npm run library`)
+/.open-next/
+/cloudflare/guess-library.json
+.dev.vars*
