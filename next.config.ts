@@ -16,6 +16,8 @@ const nextConfig: NextConfig = {
     const c = (value: string) => [{ type: "query" as const, key: "c", value }];
     const noCategory = [{ type: "query" as const, key: "category" }];
     return [
+      // Casino moved to its own site (taichenjie/casino). Point these at its address once it has one.
+      { source: "/casino/:path*", destination: "/", permanent: false },
       { source: "/whos-that", destination: "/guess", permanent: true },
       { source: "/whos-that/review", destination: "/guess/review", permanent: true },
       { source: play, has: c("athletes"), destination: `${faces}?category=athletes`, permanent: true },

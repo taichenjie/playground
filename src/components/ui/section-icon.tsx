@@ -65,13 +65,5 @@ export function SectionIcon({ slug, className = "size-6" }: Props) {
           <circle cx="20.2" cy="11.3" r=".9" fill="currentColor" />
         </svg>
       );
-    case "casino":
-      // A playing card with a diamond pip.
-      return (
-        <svg {...common}>
-          <rect x="5" y="2.5" width="14" height="19" rx="2.5" />
-          <path d="M12 7.5l3 4.5-3 4.5-3-4.5z" fill="currentColor" />
-        </svg>
-      );
   }
 }
