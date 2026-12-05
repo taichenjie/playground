@@ -2,7 +2,7 @@
 
 *Games. Trivia. Challenges.*
 
-An entertainment website with three sections: **Daily Games**, **Music & TV** and **Sports**. Casino moved to its own repo, `taichenjie/casino`, in December 2026.
+An entertainment website with three sections: **Daily Games**, **Music & TV** and **Sports**.
 
 This is **milestone 1: the website shell**. It has a branded homepage, shared navigation, a "Today" featured strip, four section cards and a placeholder landing page for each section. No games are playable yet, and there is no backend, database or login.
 
