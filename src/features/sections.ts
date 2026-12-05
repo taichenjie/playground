@@ -28,6 +28,12 @@ export type Section = {
   tagline: string;
   description: string;
   planned: PlannedFormat[];
+  /**
+   * Hidden from the menus, the homepage and the ticker. The pages still work
+   * at their URLs. Pixiq is going Guess-only (cj, 2026-12-05), so these are
+   * parked rather than deleted.
+   */
+  hidden?: boolean;
   /** Optional notice shown prominently on the section page. */
   notice?: { title: string; body: string };
   accent: {
@@ -67,6 +73,7 @@ export const sections: Section[] = [
   },
   {
     slug: "daily-games",
+    hidden: true,
     name: "Daily Games",
     shortName: "Daily",
     href: "/daily-games",
@@ -96,6 +103,7 @@ export const sections: Section[] = [
   },
   {
     slug: "music-tv",
+    hidden: true,
     name: "Music & TV",
     shortName: "Music & TV",
     href: "/music-tv",
@@ -113,6 +121,7 @@ export const sections: Section[] = [
   },
   {
     slug: "sports",
+    hidden: true,
     name: "Sports",
     shortName: "Sports",
     href: "/sports",
@@ -152,6 +161,13 @@ export const sections: Section[] = [
     accent: { bg: "bg-casino", text: "text-casino", hex: "#ff5a3c" },
   },
 ];
+
+/** The sections shown in navigation and on the homepage. */
+export const visibleSections: Section[] = sections.filter((s) => !s.hidden);
+
+export function isSectionVisible(slug: SectionSlug): boolean {
+  return visibleSections.some((s) => s.slug === slug);
+}
 
 export function getSection(slug: SectionSlug): Section {
   const section = sections.find((s) => s.slug === slug);
