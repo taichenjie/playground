@@ -22,6 +22,7 @@ export function ThemedPicker({
   counts,
   fresh,
   loading,
+  locked = false,
   set,
   play,
 }: {
@@ -33,6 +34,8 @@ export function ThemedPicker({
   /** The counts belong to the current choice. */
   fresh: boolean;
   loading: boolean;
+  /** No free rounds left today: the play buttons are off. */
+  locked?: boolean;
   set: (next: Choice) => void;
   /** Starts a round; with a choice, that one (a quick pick) instead of the current. */
   play: (next?: Choice) => void;
@@ -62,7 +65,7 @@ export function ThemedPicker({
       <button
         type="button"
         data-burst
-        disabled={loading || !fresh || short}
+        disabled={loading || locked || !fresh || short}
         onClick={() => play()}
         className="brut press flex w-full flex-col items-center rounded-[24px] bg-pop px-6 py-5 text-paper disabled:opacity-60"
       >
@@ -110,7 +113,7 @@ export function ThemedPicker({
               <button
                 key={p.label}
                 type="button"
-                disabled={loading}
+                disabled={loading || locked}
                 onClick={() => play({ ...parseChoice(setup, new URLSearchParams(p.query)), level: choice.level, count: choice.count })}
                 className="brut-sm press rounded-full bg-daily px-4 py-2 text-sm font-extrabold disabled:opacity-60"
               >
