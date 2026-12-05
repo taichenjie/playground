@@ -1,4 +1,4 @@
-import { isSectionVisible, type SectionSlug } from "@/features/sections";
+import type { SectionSlug } from "@/features/sections";
 
 /**
  * Games highlighted in the homepage "Today" strip. None are playable yet;
@@ -14,7 +14,7 @@ export type FeaturedGame = {
   comingSoon?: boolean;
 };
 
-const allFeaturedGames: FeaturedGame[] = [
+export const featuredGames: FeaturedGame[] = [
   {
     title: "Pixiq Daily",
     section: "guess",
@@ -36,28 +36,4 @@ const allFeaturedGames: FeaturedGame[] = [
     meta: "Live",
     href: "/guess/room",
   },
-  {
-    title: "Word guess",
-    section: "daily-games",
-    blurb: "One hidden five-letter word. Six guesses. Same puzzle for everyone today.",
-    meta: "~3 min",
-    href: "/daily-games/word-guess",
-  },
-  {
-    title: "Guess the song",
-    section: "music-tv",
-    blurb: "Start with a vague clue and narrow it down. Fewer clues, higher score.",
-    meta: "~2 min",
-    href: "/music-tv/guess-the-song",
-  },
-  {
-    title: "Mystery career",
-    section: "sports",
-    blurb: "One club-by-club career path. Name the player before the hints run out.",
-    meta: "~2 min",
-    href: "/sports/mystery-career",
-  },
 ];
-
-/** Only games from sections that are shown on the site. */
-export const featuredGames: FeaturedGame[] = allFeaturedGames.filter((g) => isSectionVisible(g.section));

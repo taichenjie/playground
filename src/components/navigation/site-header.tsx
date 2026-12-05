@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { Logo } from "@/components/ui/logo";
 import { SectionIcon } from "@/components/ui/section-icon";
-import { visibleSections as sections } from "@/features/sections";
+import { sections } from "@/features/sections";
 
 export function SiteHeader() {
   const pathname = usePathname();

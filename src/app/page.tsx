@@ -5,9 +5,7 @@ import { Reveal } from "@/components/motion/reveal";
 import { FeaturedGameCard } from "@/components/ui/featured-game-card";
 import { SectionCard } from "@/components/ui/section-card";
 import { featuredGames } from "@/features/featured";
-import { visibleSections as sections } from "@/features/sections";
-
-const ROOMS: Record<number, string> = { 1: "One", 2: "Two", 3: "Three", 4: "Four", 5: "Five" };
+import { sections } from "@/features/sections";
 
 export default function HomePage() {
   return (
@@ -30,7 +28,7 @@ export default function HomePage() {
           </div>
           <ResetCountdown />
         </Reveal>
-        <ul className="mt-9 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+        <ul className="mt-9 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
           {featuredGames.map((game, i) => (
             <li key={game.title}>
               <Reveal delay={i * 0.08} className="h-full" rotate={i % 2 ? 6 : -6}>
@@ -44,7 +42,7 @@ export default function HomePage() {
       {/* Sections */}
       <section className="mx-auto max-w-6xl px-4 pt-28 sm:px-6" aria-labelledby="sections-heading">
         <Reveal>
-          <p className="font-mono text-sm font-bold">— {ROOMS[sections.length] ?? sections.length} rooms, one place</p>
+          <p className="font-mono text-sm font-bold">— Every topic, one place</p>
           <h2 id="sections-heading" className="wide mt-1 text-5xl font-black uppercase sm:text-6xl">
             Pick your game
           </h2>

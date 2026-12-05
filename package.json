@@ -15,7 +15,6 @@
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit && tsc --noEmit -p workers/rooms",
     "test": "node --test \"src/**/*.test.ts\"",
-    "words": "node scripts/generate-word-list.ts",
     "check": "npm run lint && npm run typecheck && npm run test && npm run build",
     "people:import": "node scripts/import-people.ts",
     "faces": "node scripts/build-faces.ts",
@@ -54,7 +53,6 @@
     "sharp": "^0.35.5",
     "tailwindcss": "4.3.3",
     "typescript": "^5",
-    "word-list": "^4.1.0",
     "wrangler": "4.164.0"
   }
 }
