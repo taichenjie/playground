@@ -1,5 +1,5 @@
 import { Marquee } from "@/components/motion/marquee";
-import { visibleSections as sections } from "@/features/sections";
+import { GUESS_SLUGS, SETUPS } from "@/features/guess/setups";
 
 const STAR_COLOURS = ["text-daily", "text-music", "text-sports", "text-casino"];
 
@@ -13,7 +13,7 @@ function Star({ className }: { className: string }) {
 
 /** Two crossing tickers. Both react to scroll speed and direction. */
 export function TickerBands() {
-  const names = sections.map((s) => s.name);
+  const names = GUESS_SLUGS.map((slug) => SETUPS[slug].name);
   const words = ["Guess", "Match", "Solve", "Spin", "Score", "Repeat"];
 
   return (

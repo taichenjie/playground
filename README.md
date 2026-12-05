@@ -2,7 +2,7 @@
 
 *Games. Trivia. Challenges.*
 
-An entertainment website with three sections: **Daily Games**, **Music & TV** and **Sports**.
+A picture-guessing site: Guess the Face, Country, Object, Animal, Food and Brand, plus the Pixiq Daily of 6 and live rooms. The old Daily Games, Music & TV and Sports sections were removed in December 2026.
 
 This is **milestone 1: the website shell**. It has a branded homepage, shared navigation, a "Today" featured strip, four section cards and a placeholder landing page for each section. No games are playable yet, and there is no backend, database or login.
 
@@ -267,15 +267,6 @@ affiliated with or endorsed by any brand.") and a takedown contact.
 
 ## Games
 
-### Word Guess — `/daily-games/word-guess`
-
-Find the hidden five-letter word in six guesses. One shared puzzle per day (puzzle #1 = 24 Nov 2026, changes at local midnight).
-
-- Code: `src/features/daily-games/word-guess/`. Rules live in `logic.ts` (pure, unit-tested in `logic.test.ts`); UI in `components/`.
-- Answers: hand-written list in `answers.ts`. **Only append** — inserting or removing words changes every future day's answer.
-- Valid guesses: generated into `valid-guesses.ts` from the MIT-licensed [`word-list`](https://github.com/sindresorhus/word-list) package. Run `npm run words` after editing answers.
-- Progress, stats and streaks are saved in the browser's localStorage (no account needed).
-
 ### All games
 
 | Section | Game | Route | Type |
@@ -287,22 +278,10 @@ Find the hidden five-letter word in six guesses. One shared puzzle per day (puzz
 | Guess | Guess the Object: one photo zooming out in four steps | `/guess/object` | Daily Ten + free play |
 | Guess | Guess the Animal: one photo zooming out from a close-up | `/guess/animal` | Daily Ten + free play |
 | Guess | Guess the Food: one clear photo, name it fast | `/guess/food` | Daily Ten + free play |
-| Daily Games | Word Guess | `/daily-games/word-guess` | Daily |
-| Daily Games | Sense Check — five perception tests | `/daily-games/sense-check` | Daily |
-| Music & TV | Guess the Song — progressive text clues | `/music-tv/guess-the-song` | Daily |
-| Music & TV | Four by Four — find four groups of four | `/music-tv/four-by-four` | Daily |
-| Sports | Guess the Player | `/sports/guess-the-player` | Daily |
-| Sports | Mystery Career — name the player from their clubs | `/sports/mystery-career` | Daily |
 
-Shared pieces: `src/lib/daily.ts` (puzzle numbering, seeded shuffles, streaks), `src/features/shared/clue-game/` (engine + screen for the three clue games).
+Shared pieces: `src/lib/daily.ts` (puzzle numbering, seeded shuffles, streaks).
 
 ### Fact-checked content
-
-These were drafted with AI assistance and checked against public sources on 2026-12-02 (all entries now `verified: true`). New entries start as `verified: false` and must be checked before launch:
-
-- `src/features/music-tv/guess-the-song/songs.ts` — 42 songs, clue facts (no lyrics or audio).
-- `src/features/music-tv/four-by-four/puzzles.ts` — 8 puzzles; every item belongs to exactly one group.
-- `src/features/sports/players.ts` — 26 players: careers, positions, birth years, facts. Careers of active players (e.g. LeBron James) need rechecking when they move.
 
 Not yet checked (AI-drafted):
 
@@ -330,9 +309,8 @@ src/
 │   ├── not-found.tsx         # 404 page
 │   ├── template.tsx          # Colour-curtain page transition
 │   ├── globals.css           # Tailwind import and design tokens
-│   ├── daily-games/page.tsx  # Section placeholder pages
-│   ├── music-tv/page.tsx
-│   ├── sports/page.tsx
+│   ├── guess/                # Guess hub, topics, review and live rooms
+│   ├── daily/                # Pixiq Daily of 6
 ├── components/
 │   ├── layout/               # Footer, shared section landing template
 │   ├── navigation/           # Site header + mobile menu
@@ -343,11 +321,11 @@ src/
 ├── config/
 │   └── site.ts               # Brand name, tagline, description
 └── features/
-    ├── sections.ts           # The four sections: copy, planned formats, accent colours
+    ├── sections.ts           # Section copy, planned formats, accent colour
     └── featured.ts           # Games shown in the homepage "Today" strip
 ```
 
-The header, footer, homepage cards and section pages are all generated from `src/features/sections.ts`, so the four sections stay consistent.
+The header, footer, homepage cards and section pages are all generated from `src/features/sections.ts`, so they stay consistent.
 
 ## Changing the brand and style
 
@@ -380,7 +358,7 @@ All motion respects the operating system "reduce motion" setting.
 A suggested pattern, to be confirmed when the first game is chosen:
 
 1. Put the game logic and components in `src/features/<section>/<game>/`.
-2. Add a route such as `src/app/daily-games/<game>/page.tsx`.
+2. Add a route such as `src/app/guess/<game>/page.tsx`.
 3. Point the matching entry in `src/features/featured.ts` at the new route and remove `comingSoon`.
 4. Show the game on its section page alongside, or in place of, the "In the works" list.
 

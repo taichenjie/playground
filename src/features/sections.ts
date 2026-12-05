@@ -9,7 +9,7 @@
 
 import { GUESS_SLUGS, SETUPS, UPCOMING } from "./guess/setups";
 
-export type SectionSlug = "guess" | "daily-games" | "music-tv" | "sports";
+export type SectionSlug = "guess";
 
 export type PlannedFormat = {
   name: string;
@@ -28,12 +28,6 @@ export type Section = {
   tagline: string;
   description: string;
   planned: PlannedFormat[];
-  /**
-   * Hidden from the menus, the homepage and the ticker. The pages still work
-   * at their URLs. Pixiq is going Guess-only (cj, 2026-12-05), so these are
-   * parked rather than deleted.
-   */
-  hidden?: boolean;
   /** Optional notice shown prominently on the section page. */
   notice?: { title: string; body: string };
   accent: {
@@ -71,82 +65,7 @@ export const sections: Section[] = [
     ],
     accent: { bg: "bg-faces", text: "text-faces", hex: "#a78bfa" },
   },
-  {
-    slug: "daily-games",
-    hidden: true,
-    name: "Daily Games",
-    shortName: "Daily",
-    href: "/daily-games",
-    tagline: "A fresh set of puzzles every day.",
-    description:
-      "Short word, number and logic puzzles you can finish over a coffee. New challenges every day, the same puzzle for everyone.",
-    planned: [
-      { name: "Word guess", blurb: "Find the hidden five-letter word in six tries.", href: "/daily-games/word-guess" },
-      // Working titles. Our own originals inspired by the rare-answer trivia
-      // format (Krillion) and the quick perception-test format (Perceptle).
-      {
-        name: "Rare Find",
-        blurb: "Seven prompts, a few seconds each. Obvious answers score little — the rarer your correct answer, the bigger the points.",
-      },
-      {
-        name: "Sense Check",
-        blurb: "Five snap tests of estimating, timing, angles and proportions. How good is your gut?",
-        href: "/daily-games/sense-check",
-      },
-      { name: "Groupings", blurb: "Sort sixteen words into four hidden categories." },
-      { name: "Anagrams", blurb: "Unscramble letters against the clock." },
-      { name: "Number sequences", blurb: "Spot the rule and find what comes next." },
-      { name: "Logic grids", blurb: "Deduce the answer from a handful of clues." },
-      { name: "Geography quiz", blurb: "Flags, capitals and borders." },
-    ],
-    accent: { bg: "bg-daily", text: "text-daily", hex: "#ffc93c" },
-  },
-  {
-    slug: "music-tv",
-    hidden: true,
-    name: "Music & TV",
-    shortName: "Music & TV",
-    href: "/music-tv",
-    tagline: "Name that artist, show or soundtrack.",
-    description:
-      "Guess the artist from clues, connect albums and eras, and test how well you really know your favourite shows and films.",
-    planned: [
-      { name: "Guess the song", blurb: "Name the daily mystery song from clues that get easier.", href: "/music-tv/guess-the-song" },
-      { name: "Four by Four", blurb: "Sixteen music & TV names, four hidden groups.", href: "/music-tv/four-by-four" },
-      { name: "Guess the show", blurb: "Identify a series from plot clues." },
-      { name: "Release order", blurb: "Put an artist's albums in chronological order." },
-      { name: "Guess the Face: Celebrities", blurb: "Singers, actors and TV faces against the clock. Part of Guess.", href: "/guess/faces?category=actors,comedians,public,singers" },
-    ],
-    accent: { bg: "bg-music", text: "text-music", hex: "#ff7eb6" },
-  },
-  {
-    slug: "sports",
-    hidden: true,
-    name: "Sports",
-    shortName: "Sports",
-    href: "/sports",
-    tagline: "Football and basketball knowledge, put to the test.",
-    description:
-      "Player grids, mystery careers and club connections, starting with football and basketball and built on verifiable data.",
-    planned: [
-      { name: "Guess the player", blurb: "Progressive clues, fewer guesses, more points.", href: "/sports/guess-the-player" },
-      { name: "Mystery career", blurb: "Name the player from their club timeline.", href: "/sports/mystery-career" },
-      { name: "Player grid", blurb: "Fill each cell with a player matching both criteria." },
-      { name: "Club connections", blurb: "Find what four clubs or teams have in common." },
-      { name: "Stat line", blurb: "Identify a player from a single season’s numbers." },
-      { name: "Guess the Face: Athletes", blurb: "Name the sports star from their photo. Part of Guess.", href: "/guess/faces?category=athletes" },
-    ],
-    accent: { bg: "bg-sports", text: "text-sports", hex: "#3dd68c" },
-  },
-
 ];
-
-/** The sections shown in navigation and on the homepage. */
-export const visibleSections: Section[] = sections.filter((s) => !s.hidden);
-
-export function isSectionVisible(slug: SectionSlug): boolean {
-  return visibleSections.some((s) => s.slug === slug);
-}
 
 export function getSection(slug: SectionSlug): Section {
   const section = sections.find((s) => s.slug === slug);
