@@ -43,11 +43,4 @@ export const featuredGames: FeaturedGame[] = [
     meta: "~2 min",
     href: "/sports/mystery-career",
   },
-  {
-    title: "Blackjack",
-    section: "casino",
-    blurb: "Play hands with virtual chips while the strategy coach grades every decision.",
-    meta: "Unlimited",
-    href: "/casino/blackjack",
-  },
 ];

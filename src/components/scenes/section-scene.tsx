@@ -22,7 +22,6 @@ export function SectionScene({ slug, size = "sm" }: { slug: SectionSlug; size?: 
       {slug === "music-tv" && <MusicScene />}
       {slug === "sports" && <SportsScene />}
       {slug === "guess" && <FacesScene />}
-      {slug === "casino" && <CasinoScene />}
     </div>
   );
 }
@@ -158,58 +157,6 @@ function SportsScene() {
           <path d="M7 7c6 5 6 21 0 26M33 7c-6 5-6 21 0 26" stroke="#141414" strokeWidth="2.2" fill="none" />
         </motion.svg>
       </motion.div>
-    </div>
-  );
-}
-
-/* ---------- Casino: a spinning wheel and a fanning hand of cards ---------- */
-
-const CARDS = [
-  { suit: "♠", rank: "A", colour: "text-ink", from: -10, to: -22 },
-  { suit: "♥", rank: "K", colour: "text-casino", from: 0, to: 0 },
-  { suit: "♦", rank: "Q", colour: "text-casino", from: 10, to: 22 },
-];
-
-function CasinoScene() {
-  return (
-    <div className="flex items-center gap-[2.4em]">
-      <div className="relative size-[11em]">
-        <motion.div
-          className="absolute inset-0 rounded-full border-[0.3em] border-ink"
-          style={{
-            background:
-              "repeating-conic-gradient(#ff5a3c 0deg 18deg, #141414 18deg 36deg)",
-          }}
-          animate={{ rotate: 360 }}
-          transition={{ duration: 5, repeat: Infinity, ease: "linear" }}
-        >
-          <div className="absolute inset-[30%] rounded-full border-[0.3em] border-ink bg-sports" />
-          <div className="absolute inset-[44%] rounded-full bg-ink" />
-        </motion.div>
-        {/* The ball orbits the other way */}
-        <motion.div
-          className="absolute inset-[0.9em]"
-          animate={{ rotate: -360 }}
-          transition={{ duration: 1.7, repeat: Infinity, ease: "linear" }}
-        >
-          <span className="absolute top-0 left-1/2 block size-[1.2em] -translate-x-1/2 rounded-full border-[0.18em] border-ink bg-paper" />
-        </motion.div>
-      </div>
-      <div className="relative h-[8em] w-[6em]">
-        {CARDS.map((c, i) => (
-          <motion.div
-            key={c.suit}
-            className="absolute inset-0 origin-bottom rounded-[0.6em] border-[0.25em] border-ink bg-paper p-[0.4em] shadow-[0.25em_0.25em_0_0_var(--color-ink)]"
-            animate={{ rotate: [c.from, c.to, c.from], y: ["0em", i === 1 ? "-0.8em" : "0em", "0em"] }}
-            transition={{ duration: 2.2, repeat: Infinity, ease: "easeInOut", delay: 0.1 * i }}
-          >
-            <span className={`block font-display text-[1.6em] leading-none ${c.colour}`}>{c.rank}</span>
-            <span className={`absolute inset-0 flex items-center justify-center text-[3.2em] ${c.colour}`}>
-              {c.suit}
-            </span>
-          </motion.div>
-        ))}
-      </div>
     </div>
   );
 }

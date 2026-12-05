@@ -2,12 +2,11 @@
 
 # PIXIQ
 
-An entertainment site of short games in Next.js 16 (App Router, cacheComponents, Turbopack), React 19, Tailwind 4 and Motion. The sections are Guess (the signature: Guess the Celebrity, Guess the Athlete and more to come), Daily Games, Music & TV, Sports and Casino. Section metadata lives in `src/features/sections.ts`, and each section's games live in `src/features/<section>/`. The README covers scripts, the photo pipeline and the project structure.
+An entertainment site of short games in Next.js 16 (App Router, cacheComponents, Turbopack), React 19, Tailwind 4 and Motion. The sections are Guess (the signature: Guess the Celebrity, Guess the Athlete and more to come), Daily Games, Music & TV and Sports. Casino moved to its own repo, `taichenjie/casino`. Section metadata lives in `src/features/sections.ts`, and each section's games live in `src/features/<section>/`. The README covers scripts, the photo pipeline and the project structure.
 
 ## Standing rules
 
 - **Original games only.** You may build games in a known genre or with familiar mechanics. Never recreate a specific existing game or show: not its name, branding, art, fonts, colour scheme or levels.
-- **Virtual chips only.** The casino has no real money, no deposits, no prizes and no cash value.
 - **No backend or infrastructure until it's needed.** Keep things browser-side and in static data where possible. The Guess engine's SQLite database (`data/guess.db`) is the exception that already exists.
 - **Check AI-drafted facts before launch.** Content marked `verified: false` (songs, Four by Four puzzles, players) must be checked. The README lists what's outstanding.
 - **Public figures only in photo games.** Never include private individuals, "viral" people or minors.
@@ -23,7 +22,6 @@ An entertainment site of short games in Next.js 16 (App Router, cacheComponents,
 
 - Pure game rules go in `logic.ts` files, with `logic.test.ts` beside them (Node's test runner, relative `.ts` imports). UI goes in `components/`.
 - Before calling work done, run `npm run check` (lint, typecheck, tests, build) and test in the browser with the `playground-dev` launch config (port 3000).
-- Casino games share the bankroll in `src/features/casino/bankroll.ts`. Stakes come off with `withdraw` and payouts go back with `settle`; a pending payout is kept in localStorage so leaving mid-round still pays.
 - Daily games use `puzzleNumberFor` from `src/lib/daily.ts`. Puzzle #1 is 2026-11-24.
 - Self-hosted fonts in `src/app/fonts` (OFL licences included). Don't use `next/font/google`.
 
