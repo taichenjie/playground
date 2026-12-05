@@ -2,7 +2,7 @@
 
 *Games. Trivia. Challenges.*
 
-A picture-guessing site: Guess the Face, Country, Object, Animal, Food and Brand, plus the Pixiq Daily of 6 and live rooms. The old Daily Games, Music & TV and Sports sections were removed in December 2026, and Casino moved to its own repo, `taichenjie/casino`.
+A picture-guessing site: Guess the Face, Country, Object, Animal, Food and Brand, plus the Pixiq Daily of 6 and live rooms. The old Daily Games, Music & TV and Sports sections were removed in December 2026.
 
 This is **milestone 1: the website shell**. It has a branded homepage, shared navigation, a "Today" featured strip, four section cards and a placeholder landing page for each section. No games are playable yet, and there is no backend, database or login.
 

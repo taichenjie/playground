@@ -2,7 +2,7 @@
 
 # PIXIQ
 
-An entertainment site of short games in Next.js 16 (App Router, cacheComponents, Turbopack), React 19, Tailwind 4 and Motion. The site is Guess-only: Guess the Face, Country, Object, Animal, Food and Brand, plus the Pixiq Daily of 6 (`/daily`) and live rooms. Daily Games, Music & TV and Sports were removed in December 2026. Casino moved to its own repo, `taichenjie/casino`. Section metadata lives in `src/features/sections.ts`, and each section's games live in `src/features/<section>/`. The README covers scripts, the photo pipeline and the project structure.
+An entertainment site of short games in Next.js 16 (App Router, cacheComponents, Turbopack), React 19, Tailwind 4 and Motion. The site is Guess-only: Guess the Face, Country, Object, Animal, Food and Brand, plus the Pixiq Daily of 6 (`/daily`) and live rooms. Daily Games, Music & TV and Sports were removed in December 2026. Section metadata lives in `src/features/sections.ts`, and each section's games live in `src/features/<section>/`. The README covers scripts, the photo pipeline and the project structure.
 
 ## Standing rules
 
@@ -12,7 +12,7 @@ An entertainment site of short games in Next.js 16 (App Router, cacheComponents,
 - **Public figures only in photo games.** Never include private individuals, "viral" people or minors.
 - **Credentials:** keys go in `.env.local` (git-ignored). Never handle or type in secrets; the user creates accounts and keys themselves.
 - **Approval at milestones.** Plan bigger features first, and build only after the user agrees.
-- **Git:** commit, merge or push only when the user asks. Work on `casino-floor` (or a feature branch); `main` is fast-forwarded and pushed on request. End commit messages with the Co-Authored-By line.
+- **Git:** commit, merge or push only when the user asks. Work on a feature branch; `main` is fast-forwarded and pushed on request. End commit messages with the Co-Authored-By line.
 - **Going live:** nothing goes live and nothing is deployed without the user's explicit yes. The Guess people photos (`public/faces/`) are git-ignored and must reach Cloudflare R2 first.
 - **GitHub is the source of truth.** This folder is local and not backed up by OneDrive. At each finished milestone (checks passing), suggest committing and pushing the working branch so nothing important lives only on this laptop.
 - **Parallel sessions:** when two sessions write code at the same time, give each its own git worktree and branch, then merge. Two sessions must never edit this folder at the same time.
