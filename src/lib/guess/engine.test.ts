@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { clearReports, clueReviews, countByFacet, getClue, namesIn, nicheRatings, openDb, queryClues, recordPlay, reportClue, setQuality, upsertAnswer, upsertClue, type Db } from "./db.ts";
+import { clearReports, clueReviews, countByFacet, getClue, namesIn, openDb, queryClues, setQuality, upsertAnswer, upsertClue, type Db } from "./db.ts";
+import { Library } from "./library.ts";
+import { isReported, nicheRatings, recordPlays, reportClue, sectionStats, sqliteSql, STORE_SCHEMA, type Play } from "./store.ts";
 import { facetCounts, matchesFilter } from "./filters.ts";
 import { homeFromTimeZone, levelByFame, shiftLevel, withHome, withOverride } from "./levels.ts";
 import { pointsFor } from "./scoring.ts";
@@ -116,6 +118,9 @@ function seed(): Db {
   return db;
 }
 
+/** One play of a clue, as the game records it. */
+const play = (sql: ReturnType<typeof sqliteSql>, clueId: string, p: Play, niche = "") => recordPlays(sql, [{ clueId, section: "people", prior: 1500, play: p, clock: 15 }], niche);
+
 describe("library database", () => {
   it("only serves clues that passed checks or were approved", () => {
     const db = seed();
@@ -152,17 +157,80 @@ describe("library database", () => {
     assert.equal(namesIn(db, "people").length, 3);
   });
 
-  it("learns ratings from plays and pulls reported photos", () => {
+  it("learns ratings from plays and pulls reported photos", async () => {
     const db = seed();
+    const sql = sqliteSql(db);
     setQuality(db, "son-1", { passed: true }, true);
-    for (let i = 0; i < 5; i++) recordPlay(db, "son-1", { correct: false, seconds: 15, hint: false });
-    assert.ok(getClue(db, "son-1")!.rating > 1500);
-    assert.equal(getClue(db, "son-1")!.plays, 5);
-    for (let i = 0; i < 3; i++) reportClue(db, "son-1");
-    assert.equal(queryClues(db, "people").length, 0);
+    for (let i = 0; i < 5; i++) await play(sql, "son-1", { correct: false, seconds: 15, hint: false });
+    const learned = (await sectionStats(sql, "people")).get("son-1")!;
+    assert.ok(learned.rating > 1500);
+    assert.equal(learned.plays, 5);
+    assert.equal(getClue(db, "son-1")!.rating, 1500, "the library keeps the starting rating");
+    for (let i = 0; i < 3; i++) await reportClue(sql, "son-1", "people", 1500);
+    assert.ok(isReported((await sectionStats(sql, "people")).get("son-1")));
+    assert.equal(clueReviews(db, "people").get("son-1")!.status, "reported");
     clearReports(db, "son-1");
-    assert.equal(queryClues(db, "people").length, 1, "a person kept it: back in play");
+    assert.ok(!isReported((await sectionStats(sql, "people")).get("son-1")), "a person kept it: back in play");
     assert.equal(clueReviews(db, "people").get("son-1")!.reports, 0);
+    assert.equal(clueReviews(db, "people").get("son-1")!.plays, 5);
+  });
+
+  it("carries what old databases learned over to the store", async () => {
+    const path = join(mkdtempSync(join(tmpdir(), "guess-")), "old.db");
+    const old = new DatabaseSync(path);
+    old.exec(`CREATE TABLE answers (id TEXT PRIMARY KEY, section TEXT NOT NULL, name TEXT NOT NULL, aliases TEXT NOT NULL DEFAULT '[]', fame REAL NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'active', updated_at INTEGER NOT NULL DEFAULT 0);
+      CREATE TABLE clues (id TEXT PRIMARY KEY, answer_id TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'photo', media TEXT NOT NULL, credit TEXT NOT NULL DEFAULT '{}', width INTEGER, height INTEGER, quality TEXT NOT NULL DEFAULT '{}', status TEXT NOT NULL DEFAULT 'pending', rating REAL NOT NULL, plays INTEGER NOT NULL DEFAULT 0, correct INTEGER NOT NULL DEFAULT 0, reports INTEGER NOT NULL DEFAULT 0);
+      INSERT INTO answers (id, section, name) VALUES ('son', 'people', 'Son Heung-min');
+      INSERT INTO clues (id, answer_id, media, rating, plays, correct) VALUES ('son-1', 'son', 'faces/son.webp', 1620, 4, 1), ('son-2', 'son', 'faces/son2.webp', 1500, 0, 0);`);
+    old.close();
+    const db = openDb(path);
+    const stats = await sectionStats(sqliteSql(db), "people");
+    assert.deepEqual(stats.get("son-1"), { rating: 1620, plays: 4, correct: 1, reports: 0 });
+    assert.equal(stats.has("son-2"), false, "never played: nothing to carry");
+    db.close();
+  });
+});
+
+describe("Cloudflare D1", () => {
+  it("is set up by a migration with the same tables as the local store", () => {
+    const migration = readFileSync(new URL("../../../migrations/0001_learning.sql", import.meta.url), "utf8");
+    assert.ok(migration.includes(STORE_SCHEMA.trim()));
+  });
+});
+
+describe("in-memory library", () => {
+  const library = () =>
+    new Library({
+      version: "test",
+      sections: {
+        people: {
+          answers: [
+            { id: "son", name: "Son Heung-min", aliases: ["Son"], fame: 90, facets: { sport: ["Football"], country: ["kr"] }, gender: "male" },
+            { id: "faker", name: "Faker", aliases: [], fame: 60, facets: { sport: ["Esports"], country: ["kr"] } },
+            { id: "nobody", name: "No Photo", aliases: [], fame: 1, facets: {} },
+          ],
+          clues: [
+            { id: "son-1", answerId: "son", kind: "photo", level: "easy", reach: "global", rating: 1300, media: "faces/son.webp", credit: {} },
+            { id: "faker-1", answerId: "faker", kind: "photo", level: "medium", reach: "asia", rating: 1600, media: "faces/faker.webp", credit: {}, focus: [0.5, 0.4] },
+          ],
+        },
+      },
+    });
+
+  it("filters, finds clues and knows every answer's name", () => {
+    const people = library().section("people");
+    assert.deepEqual(people.query({ sport: ["Football"] }).map((c) => c.name), ["Son Heung-min"]);
+    assert.equal(people.query({ country: ["kr"] }).length, 2);
+    assert.equal(people.query({}).length, 2);
+    assert.deepEqual(people.clue("faker-1")!.focus, [0.5, 0.4]);
+    assert.equal(people.clue("son-1")!.level, "easy");
+    assert.equal(people.clue("missing"), null);
+    assert.equal(people.names.length, 3, "names include answers without photos, for spotting near misses");
+    assert.equal(people.genders.get("son"), "male");
+  });
+
+  it("gives an empty section for an unknown library", () => {
+    assert.equal(library().section("nope").clues.length, 0);
   });
 });
 
@@ -175,19 +243,33 @@ describe("niche ratings", () => {
     assert.equal(contextualRating(1500, { rating: 1900, plays: NICHE_FULL_PLAYS }), 1900);
   });
 
-  it("learn from that niche's plays only, starting from the overall rating", () => {
-    const db = seed();
-    setQuality(db, "son-1", {}, true);
-    for (let i = 0; i < 6; i++) recordPlay(db, "son-1", { correct: true, seconds: 1, hint: false }, 15, "athlete");
-    for (let i = 0; i < 6; i++) recordPlay(db, "son-1", { correct: false, seconds: 15, hint: false }, 15, "athlete?region=korea");
-    const everyone = nicheRatings(db, "athlete").get("son-1")!;
-    const korea = nicheRatings(db, "athlete?region=korea").get("son-1")!;
+  it("learn from that niche's plays only, starting from the overall rating", async () => {
+    const sql = sqliteSql(seed());
+    for (let i = 0; i < 6; i++) await play(sql, "son-1", { correct: true, seconds: 1, hint: false }, "athlete");
+    for (let i = 0; i < 6; i++) await play(sql, "son-1", { correct: false, seconds: 15, hint: false }, "athlete?region=korea");
+    const everyone = (await nicheRatings(sql, "athlete")).get("son-1")!;
+    const korea = (await nicheRatings(sql, "athlete?region=korea")).get("son-1")!;
     assert.equal(everyone.plays, 6);
     assert.ok(everyone.rating < 1500, "easy for the section's players");
     assert.ok(korea.rating > everyone.rating, "missed by players of the Korea mix");
-    assert.equal(getClue(db, "son-1")!.plays, 12, "every play also counts overall");
-    recordPlay(db, "son-1", { correct: true, seconds: 1, hint: false });
-    assert.equal(nicheRatings(db, "").size, 0, "no niche, no niche rating");
+    assert.equal((await sectionStats(sql, "people")).get("son-1")!.plays, 12, "every play also counts overall");
+    await play(sql, "son-1", { correct: true, seconds: 1, hint: false });
+    assert.equal((await nicheRatings(sql, "")).size, 0, "no niche, no niche rating");
+  });
+
+  it("record a ladder's photos together", async () => {
+    const sql = sqliteSql(seed());
+    await recordPlays(
+      sql,
+      [
+        { clueId: "son-1", section: "people", prior: 1500, play: { correct: false, seconds: 6, hint: false }, clock: 6 },
+        { clueId: "salah-1", section: "people", prior: 1500, play: { correct: true, seconds: 2, hint: false }, clock: 6 },
+      ],
+      "country",
+    );
+    const stats = await sectionStats(sql, "people");
+    assert.ok(stats.get("son-1")!.rating > 1500 && stats.get("salah-1")!.rating < 1500);
+    assert.equal((await sql.all<{ n: number }>("SELECT COUNT(*) AS n FROM plays"))[0].n, 2);
   });
 
   it("add the niche column to databases made before it existed", () => {

@@ -1,15 +1,18 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 /*
- * Locks the site when it's opened through the phone link (`npm run phone`).
- * That command starts the dev server with a fresh random PHONE_KEY and prints
- * a Cloudflare link that carries it (?key=…). The first visit with the right
- * key leaves a cookie, so later pages open without it. Anyone else who finds
- * the link gets "Locked".
+ * Keeps the site private while it's being tested, behind a key in the link.
  *
- * Requests from the laptop itself (localhost, or the same Wi-Fi) don't come
- * through Cloudflare, so they never need the key. Without PHONE_KEY (a normal
- * `npm run dev`, or a build) this does nothing.
+ *   PHONE_KEY  set by `npm run phone`, which starts the dev server and prints
+ *              a Cloudflare quick-tunnel link that carries it (?key=…).
+ *   SITE_KEY   a secret on the Cloudflare test site (`npx wrangler secret put
+ *              SITE_KEY`); open https://…workers.dev/?key=… once on each device.
+ *
+ * The first visit with the right key leaves a cookie, so later pages open
+ * without it. Anyone else who finds the link gets "Locked". Requests from
+ * the laptop itself (localhost, or the same Wi-Fi) don't come through
+ * Cloudflare, so they never need the key. With neither key set (a normal
+ * `npm run dev`, or the site once it's public) this does nothing.
  */
 
 const COOKIE = "pixiq_phone";
@@ -22,7 +25,7 @@ function isLocal(request: NextRequest) {
 }
 
 export function proxy(request: NextRequest) {
-  const key = process.env.PHONE_KEY;
+  const key = process.env.SITE_KEY || process.env.PHONE_KEY;
   if (!key || isLocal(request)) return NextResponse.next();
 
   if (request.cookies.get(COOKIE)?.value === key) return NextResponse.next();
@@ -36,7 +39,7 @@ export function proxy(request: NextRequest) {
     return res;
   }
 
-  return new NextResponse("Locked. Open the link that `npm run phone` printed on the laptop.", {
+  return new NextResponse("Locked. This test site opens only from its private link.", {
     status: 401,
     headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" },
   });

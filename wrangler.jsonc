@@ -1,0 +1,28 @@
+// The Pixiq site on Cloudflare Workers (free plan), built with OpenNext.
+// `npm run cf:preview` runs it locally; `npm run cf:deploy` puts it online.
+// See the README, "Going live on Cloudflare". The live rooms server is a
+// separate Worker (workers/rooms).
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "pixiq",
+  "main": "cloudflare/worker.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+  "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "pixiq" }],
+  // What the Guess engine learns from play. Create it once with
+  // `npx wrangler d1 create pixiq`, then paste its database_id here.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "pixiq",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // Off-switch while testing: the site is only reachable at its workers.dev
+  // address, and preview links for each upload are off.
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": true }
+}

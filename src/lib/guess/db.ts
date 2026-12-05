@@ -8,13 +8,15 @@
  *   clues    the photos shown for an answer, each with its level (Easy,
  *            Medium, Hard) and region tag (see levels.ts), its own learned
  *            difficulty rating, automatic quality results and review status
- *   plays    one row per answered clue, so ratings can be recomputed, with
- *            the niche it was played in (the section and its filters)
- *   niche_ratings  a clue's rating inside one niche ("athlete?sport=Football"),
- *            learned from that niche's plays alone (see contextualRating)
  *
- * Runs on SQLite through Node's built-in driver. The same schema moves to a
- * hosted SQLite (Cloudflare D1 or Turso) when the site goes online.
+ * plus what is learned from play (clue_stats, plays, niche_ratings; see
+ * store.ts). `clues.rating` is a clue's starting rating; what it has learned
+ * since lives in clue_stats.
+ *
+ * Runs on SQLite through Node's built-in driver, on the laptop only: the
+ * scripts and the dev server keep it in step with the JSON lists, and
+ * `npm run library` exports its playable part for the Cloudflare build
+ * (library.ts). On Cloudflare only the learning tables exist, in D1.
  */
 
 import { DatabaseSync } from "node:sqlite";
@@ -22,7 +24,8 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import type { Facets, FacetFilter } from "./filters.ts";
 import { without } from "./filters.ts";
-import { playScore, priorRating, updateRating } from "./rating.ts";
+import { priorRating } from "./rating.ts";
+import { REPORT_LIMIT, STORE_SCHEMA } from "./store.ts";
 import type { PictureLevel, Reach } from "./levels.ts";
 
 export type Db = DatabaseSync;
@@ -30,8 +33,7 @@ export type Db = DatabaseSync;
 /** Clue statuses that can be played: passed the automatic checks, or approved by a person. */
 export const PLAYABLE = ["approved", "auto_ok"] as const;
 export type ClueStatus = "pending" | "auto_ok" | "auto_reject" | "approved" | "rejected" | "reported";
-/** Reports from players that take a clue out of play until someone looks at it. */
-export const REPORT_LIMIT = 3;
+export { REPORT_LIMIT };
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS answers (
@@ -73,23 +75,6 @@ CREATE TABLE IF NOT EXISTS clues (
 );
 CREATE INDEX IF NOT EXISTS clues_answer ON clues(answer_id, status);
 
-CREATE TABLE IF NOT EXISTS plays (
-  clue_id TEXT NOT NULL,
-  at INTEGER NOT NULL,
-  correct INTEGER NOT NULL,
-  seconds REAL NOT NULL,
-  hint INTEGER NOT NULL,
-  niche TEXT NOT NULL DEFAULT ''
-);
-
-CREATE TABLE IF NOT EXISTS niche_ratings (
-  clue_id TEXT NOT NULL,
-  niche TEXT NOT NULL,
-  rating REAL NOT NULL,
-  plays INTEGER NOT NULL DEFAULT 0,
-  PRIMARY KEY (niche, clue_id)
-);
-
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `;
 
@@ -97,7 +82,9 @@ export function openDb(path: string): Db {
   if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path);
   db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 3000;");
+  const hadStats = !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'clue_stats'").get();
   db.exec(SCHEMA);
+  db.exec(STORE_SCHEMA);
   // Databases made before niches existed: add the column to their plays.
   const cols = db.prepare("PRAGMA table_info(plays)").all() as { name: string }[];
   if (!cols.some((c) => c.name === "niche")) db.exec("ALTER TABLE plays ADD COLUMN niche TEXT NOT NULL DEFAULT ''");
@@ -109,6 +96,12 @@ export function openDb(path: string): Db {
     db.exec("ALTER TABLE clues ADD COLUMN level TEXT NOT NULL DEFAULT 'medium'; ALTER TABLE clues ADD COLUMN reach TEXT NOT NULL DEFAULT 'global'");
     // Every section must sync again to fill them in.
     db.exec("DELETE FROM meta WHERE key LIKE '%:source'");
+  }
+  // ...and before learning moved to clue_stats: carry over what clues had learned.
+  if (!hadStats) {
+    db.exec(`INSERT OR IGNORE INTO clue_stats (clue_id, section, rating, plays, correct, reports)
+             SELECT c.id, a.section, c.rating, c.plays, c.correct, c.reports FROM clues c JOIN answers a ON a.id = c.answer_id
+             WHERE c.plays > 0 OR c.reports > 0`);
   }
   return db;
 }
@@ -309,51 +302,15 @@ export function namesIn(db: Db, section: string): { id: string; name: string; al
   return rows.map((r) => ({ id: r.id, name: r.name, aliases: JSON.parse(r.aliases) }));
 }
 
-/* ---------- Learning from play ---------- */
-
-export type Play = { correct: boolean; seconds: number; hint: boolean };
+/* ---------- Reviewing ---------- */
 
 /**
- * Logs a play and moves the clue's rating towards how hard players found it:
- * the overall rating, and the rating inside the niche the round was played
- * in. A niche rating starts from the overall rating and then learns from
- * that niche's plays only.
+ * A person kept a photo that players had reported. Clears the reports, and
+ * brings back a photo that was taken out of play before reports moved to
+ * clue_stats.
  */
-export function recordPlay(db: Db, clueId: string, play: Play, clock = 15, niche = "") {
-  const c = db.prepare("SELECT rating, plays FROM clues WHERE id = ?").get(clueId) as { rating: number; plays: number } | undefined;
-  if (!c) return;
-  const seconds = Math.min(clock, Math.max(0, Number(play.seconds) || 0));
-  const score = playScore({ ...play, seconds }, clock);
-  db.prepare("UPDATE clues SET rating = ?, plays = plays + 1, correct = correct + ? WHERE id = ?").run(updateRating(c.rating, c.plays, score), play.correct ? 1 : 0, clueId);
-  db.prepare("INSERT INTO plays (clue_id, at, correct, seconds, hint, niche) VALUES (?, ?, ?, ?, ?, ?)").run(clueId, Date.now(), play.correct ? 1 : 0, seconds, play.hint ? 1 : 0, niche);
-  if (!niche) return;
-  const n = (db.prepare("SELECT rating, plays FROM niche_ratings WHERE niche = ? AND clue_id = ?").get(niche, clueId) as { rating: number; plays: number } | undefined) ?? {
-    rating: c.rating,
-    plays: 0,
-  };
-  db.prepare(
-    `INSERT INTO niche_ratings (clue_id, niche, rating, plays) VALUES (?, ?, ?, 1)
-     ON CONFLICT(niche, clue_id) DO UPDATE SET rating = excluded.rating, plays = niche_ratings.plays + 1`,
-  ).run(clueId, niche, updateRating(n.rating, n.plays, score));
-}
-
-/** Every clue's rating inside one niche, keyed by clue id. */
-export function nicheRatings(db: Db, niche: string): Map<string, { rating: number; plays: number }> {
-  const rows = db.prepare("SELECT clue_id, rating, plays FROM niche_ratings WHERE niche = ?").all(niche) as { clue_id: string; rating: number; plays: number }[];
-  return new Map(rows.map((r) => [r.clue_id, { rating: r.rating, plays: r.plays }]));
-}
-
-/** A player flagged a photo (wrong person, bad crop…). Enough reports take it out of play. */
-export function reportClue(db: Db, clueId: string) {
-  db.prepare(
-    `UPDATE clues SET reports = reports + 1,
-       status = CASE WHEN reports + 1 >= ? AND status IN ('auto_ok', 'approved', 'pending') THEN 'reported' ELSE status END
-     WHERE id = ?`,
-  ).run(REPORT_LIMIT, clueId);
-}
-
-/** A person looked at a reported photo and kept it: the reports are cleared. */
 export function clearReports(db: Db, clueId: string) {
+  db.prepare("UPDATE clue_stats SET reports = 0 WHERE clue_id = ?").run(clueId);
   db.prepare(
     `UPDATE clues SET reports = 0,
        status = CASE WHEN status = 'reported'
@@ -365,11 +322,14 @@ export function clearReports(db: Db, clueId: string) {
 
 export type ClueReview = { id: string; status: ClueStatus; quality: { passed?: boolean; failures?: string[] }; reports: number; plays: number; rating: number };
 
-/** Review details for every clue in a section, keyed by clue id. */
+/** Review details for every clue in a section, keyed by clue id. A clue with enough player reports shows as reported. */
 export function clueReviews(db: Db, section: string): Map<string, ClueReview> {
   const rows = db
     .prepare(
-      `SELECT c.id, c.status, c.quality, c.reports, c.plays, c.rating FROM clues c JOIN answers a ON a.id = c.answer_id WHERE a.section = ?`,
+      `SELECT c.id,
+         CASE WHEN COALESCE(s.reports, 0) >= ${REPORT_LIMIT} AND c.status IN ('auto_ok', 'approved', 'pending') THEN 'reported' ELSE c.status END AS status,
+         c.quality, COALESCE(s.reports, c.reports) AS reports, COALESCE(s.plays, c.plays) AS plays, COALESCE(s.rating, c.rating) AS rating
+       FROM clues c JOIN answers a ON a.id = c.answer_id LEFT JOIN clue_stats s ON s.clue_id = c.id WHERE a.section = ?`,
     )
     .all(section) as (Omit<ClueReview, "quality"> & { quality: string })[];
   return new Map(rows.map((r) => [r.id, { ...r, quality: JSON.parse(r.quality) }]));

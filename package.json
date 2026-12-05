@@ -12,6 +12,11 @@
     "rooms": "wrangler dev -c workers/rooms/wrangler.jsonc --ip 0.0.0.0 --port 8787 --var ROOMS_SECRET:local-dev-only",
     "build": "next build",
     "start": "next start",
+    "library": "node scripts/build-library.ts",
+    "cf:preview": "npm run library && opennextjs-cloudflare build && opennextjs-cloudflare preview",
+    "cf:deploy": "npm run library && opennextjs-cloudflare build && opennextjs-cloudflare deploy",
+    "cf:db": "wrangler d1 migrations apply pixiq --remote",
+    "rooms:deploy": "wrangler deploy -c workers/rooms/wrangler.jsonc",
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit && tsc --noEmit -p workers/rooms",
     "test": "node --test \"src/**/*.test.ts\"",
@@ -31,6 +36,7 @@
     "genders": "node scripts/fetch-genders.ts"
   },
   "dependencies": {
+    "@opennextjs/cloudflare": "^1.20.20",
     "motion": "^14.14.0",
     "next": "16.4.6",
     "react": "19.3.0",
