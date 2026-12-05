@@ -61,10 +61,10 @@ export function Hero() {
           </Magnetic>
           <Magnetic>
             <Link
-              href="/daily-games"
+              href="/guess"
               className="brut press inline-flex items-center rounded-full bg-paper px-7 py-3.5 font-extrabold"
             >
-              Browse puzzles
+              Browse topics
             </Link>
           </Magnetic>
         </motion.div>

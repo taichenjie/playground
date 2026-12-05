@@ -1,5 +1,5 @@
 import { Marquee } from "@/components/motion/marquee";
-import { sections } from "@/features/sections";
+import { visibleSections as sections } from "@/features/sections";
 
 const STAR_COLOURS = ["text-daily", "text-music", "text-sports", "text-casino"];
 

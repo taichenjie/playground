@@ -9,5 +9,5 @@ export const siteConfig = {
   name: "Pixiq",
   tagline: "Games. Trivia. Challenges.",
   description:
-    "Quick daily puzzles, music and TV trivia, sports challenges and casino-style games played with virtual chips — all in one place.",
+    "Guess the face, the country, the dish, the animal, the object or the brand from a picture. Play the daily six, mix your own rounds or race friends live.",
 } as const;

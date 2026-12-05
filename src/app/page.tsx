@@ -5,7 +5,9 @@ import { Reveal } from "@/components/motion/reveal";
 import { FeaturedGameCard } from "@/components/ui/featured-game-card";
 import { SectionCard } from "@/components/ui/section-card";
 import { featuredGames } from "@/features/featured";
-import { sections } from "@/features/sections";
+import { visibleSections as sections } from "@/features/sections";
+
+const ROOMS: Record<number, string> = { 1: "One", 2: "Two", 3: "Three", 4: "Four", 5: "Five" };
 
 export default function HomePage() {
   return (
@@ -42,7 +44,7 @@ export default function HomePage() {
       {/* Sections */}
       <section className="mx-auto max-w-6xl px-4 pt-28 sm:px-6" aria-labelledby="sections-heading">
         <Reveal>
-          <p className="font-mono text-sm font-bold">— Five rooms, one place</p>
+          <p className="font-mono text-sm font-bold">— {ROOMS[sections.length] ?? sections.length} rooms, one place</p>
           <h2 id="sections-heading" className="wide mt-1 text-5xl font-black uppercase sm:text-6xl">
             Pick your game
           </h2>
