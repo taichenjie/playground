@@ -25,6 +25,7 @@ export function Results({
   streak,
   onMenu,
   onAgain,
+  freeNote,
 }: {
   setup: GuessSetup;
   puzzle: number;
@@ -32,6 +33,8 @@ export function Results({
   streak: number;
   onMenu: () => void;
   onAgain?: () => void;
+  /** Free play: how many free rounds are left today. */
+  freeNote?: string;
 }) {
   const { toast, show } = useToast();
   const sum = summarize(result.answers);
@@ -147,6 +150,12 @@ export function Results({
             {result.mode === "free" ? "Change filters" : "Free play →"}
           </button>
         </div>
+        {freeNote && (
+          <p className="mt-3 font-mono text-xs font-bold">
+            {freeNote}
+            {!onAgain && " · more at midnight. The Daily and live rooms are always open."}
+          </p>
+        )}
         {result.mode !== "daily" && (
           <>
             <div className="mt-3 flex flex-wrap items-center gap-2">

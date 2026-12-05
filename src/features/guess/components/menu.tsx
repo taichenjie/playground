@@ -8,6 +8,7 @@ import { ROUND, ROUND_CHOICES, scoreOf } from "@/lib/guess/scoring";
 import { browserTimeZone, withHome } from "@/lib/guess/levels";
 import { choiceQuery, clockFor, describe, levelsFor, optionsFor, parseChoice, type AnswerMode, type Challenge, type Choice } from "../logic";
 import { MIN_CLUES } from "../room/logic";
+import { FREE_ROUNDS_PER_DAY, roundsLeftLabel } from "../practice";
 import { plural, type GuessSetup } from "../setups";
 import { Chip, FilterRow } from "./chips";
 import { ThemedPicker } from "./picker";
@@ -25,6 +26,7 @@ export function Menu({
   onChallenge,
   onDaily,
   onFree,
+  freeLeft,
   onRoom,
   setPrefs,
   answer,
@@ -39,6 +41,8 @@ export function Menu({
   onChallenge: () => void;
   onDaily: () => void;
   onFree: () => void;
+  /** Free-play rounds still open today (shared by every Guess section). */
+  freeLeft: number;
   /** Hosts a live room with these filters. */
   onRoom: () => void;
   setPrefs: (query: string) => void;
@@ -74,6 +78,7 @@ export function Menu({
     const values = now.includes(value) ? now.filter((v) => v !== value) : [...now, value];
     set({ ...choice, facets: { ...choice.facets, [facet]: values } });
   };
+  const out = freeLeft === 0;
   const challengeChoice = challenge ? parseChoice(setup, new URLSearchParams(challenge.query)) : null;
 
   return (
@@ -146,10 +151,16 @@ export function Menu({
         <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
           <h2 className="wide text-2xl font-black uppercase sm:text-3xl">Free play</h2>
           <p className="font-mono text-xs font-bold">
-            No filters is a random mix · a fresh set every time
+            {roundsLeftLabel(freeLeft)}
             {saved.free.rounds > 0 && ` · ${saved.free.rounds} played · best ${saved.free.best}`}
           </p>
         </div>
+        {out && (
+          <p className="mt-4 rounded-2xl border-2 border-dashed border-ink px-4 py-3 text-sm leading-relaxed font-medium">
+            That’s your {FREE_ROUNDS_PER_DAY} free rounds for today. New ones arrive at midnight. You can still play the Daily, take a friend’s
+            challenge or play with friends in a live room.
+          </p>
+        )}
 
         <FilterRow label="Answers" hint={answer === "pick" ? "tap one of four names · half points" : "type the name in full · full points"}>
           <Chip on={answer === "typed"} title="Type the answer; small typos are forgiven" onClick={() => setAnswer("typed")}>
@@ -168,6 +179,7 @@ export function Menu({
             counts={c}
             fresh={fresh}
             loading={loading}
+            locked={out}
             set={set}
             play={(next) => {
               if (next) set(next);
@@ -223,7 +235,7 @@ export function Menu({
           {!setup.themes && (
             <button
               type="button"
-              disabled={loading || !fresh || (c?.pool ?? 0) < choice.count}
+              disabled={loading || out || !fresh || (c?.pool ?? 0) < choice.count}
               onClick={onFree}
               className="brut press rounded-full bg-ink px-7 py-3 font-extrabold text-paper disabled:opacity-50"
             >

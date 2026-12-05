@@ -31,13 +31,14 @@ import {
 } from "../logic";
 import { clueUrl } from "../media";
 import { roomHref } from "../room/logic";
+import { roundsLeft, roundsLeftLabel, spendRound } from "../practice";
 import { SETUPS, type GuessSetup, type GuessSlug } from "../setups";
 import { LiveTier, TierBadge } from "./badges";
 import { KIND_LABEL, LadderStrip } from "./ladder";
 import { Menu } from "./menu";
 import { Results } from "./results";
 import { TileCover } from "./tile-cover";
-import { liveStreak, load, loadAnswerMode, saveAnswerMode, storageKey, type Mode, type Result, type Saved } from "./saved";
+import { liveStreak, load, loadAnswerMode, loadPractice, saveAnswerMode, savePractice, storageKey, type Mode, type Result, type Saved } from "./saved";
 
 /*
  * The play screen every Guess section shares. A round is a fixed list of
@@ -118,6 +119,9 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
   const picking = answerMode === "pick";
   /** In a pick round, the name tapped for this clue. */
   const [picked, setPicked] = useState<string | null>(null);
+  /** Free-play rounds started today, shared by every Guess section. */
+  const [practice, setPractice] = useState(loadPractice);
+  const freeLeft = roundsLeft(practice, puzzle);
   const savedRef = useRef(saved);
   const persist = (next: Saved) => {
     savedRef.current = next;
@@ -270,6 +274,15 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
   };
 
   const startFree = async () => {
+    // Another tab or section may have used rounds since this page loaded.
+    const today = loadPractice();
+    setPractice(today);
+    if (roundsLeft(today, puzzle) === 0) {
+      setResult(null);
+      setPhase("menu");
+      show("That’s your free rounds for today. More at midnight!", 3000);
+      return;
+    }
     const query = savedRef.current.prefs;
     setPhase("loading");
     try {
@@ -281,6 +294,10 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
         answer: answerPref,
       });
       if (data.clues.length < 3) throw new Error("Not enough photos for these filters");
+      // A round counts once it starts, so quitting halfway still uses it.
+      const spent = spendRound(loadPractice(), puzzle);
+      savePractice(spent);
+      setPractice(spent);
       startRound("free", data.clues, query, answerPref);
     } catch (e) {
       show((e as Error).message, 2500);
@@ -495,7 +512,8 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
           setResult(null);
           setPhase("menu");
         }}
-        onAgain={result.mode === "free" ? startFree : undefined}
+        onAgain={result.mode === "free" && freeLeft > 0 ? startFree : undefined}
+        freeNote={result.mode === "free" ? roundsLeftLabel(freeLeft) : undefined}
       />
     );
   }
@@ -517,6 +535,7 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
           } else startDaily();
         }}
         onFree={startFree}
+        freeLeft={freeLeft}
         onRoom={startRoom}
         answer={answerPref}
         setAnswer={(a) => {

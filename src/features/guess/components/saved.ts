@@ -8,6 +8,7 @@ import type { DailyStreak } from "@/lib/daily";
 import type { Answer } from "@/lib/guess/scoring";
 import { readJSON, writeJSON } from "@/lib/storage";
 import { parseAnswerMode, type AnswerMode, type Hidden, type Revealed } from "../logic";
+import { parsePractice, type Practice } from "../practice";
 import type { GuessSlug } from "../setups";
 
 export type Mode = "daily" | "free" | "challenge";
@@ -60,3 +61,8 @@ export const liveStreak = (s: DailyStreak, puzzle: number) =>
 const ANSWER_KEY = "pg:guess:answer:v1";
 export const loadAnswerMode = (): AnswerMode => parseAnswerMode(readJSON<string>(ANSWER_KEY));
 export const saveAnswerMode = (mode: AnswerMode) => writeJSON(ANSWER_KEY, mode);
+
+/** Free-play rounds started today, one count for every Guess section. */
+const PRACTICE_KEY = "pg:guess:practice:v1";
+export const loadPractice = (): Practice | null => parsePractice(readJSON<unknown>(PRACTICE_KEY));
+export const savePractice = (practice: Practice) => writeJSON(PRACTICE_KEY, practice);
