@@ -87,7 +87,7 @@ export function Results({
 
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-4 pt-6 pb-10 sm:px-6">
-      <GameHeader title={setup.name} backHref="/guess" backLabel="Guess" />
+      <GameHeader title={setup.name} backHref="/guess" backLabel="Topics" />
       <section className={`brut relative rounded-[28px] p-6 sm:p-8 ${setup.bg}`}>
         <Toast toast={toast} />
         <p className="font-mono text-xs font-bold">

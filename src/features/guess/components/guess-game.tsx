@@ -36,6 +36,7 @@ import { SETUPS, type GuessSetup, type GuessSlug } from "../setups";
 import { LiveTier, TierBadge } from "./badges";
 import { KIND_LABEL, LadderStrip } from "./ladder";
 import { Menu } from "./menu";
+import { usePlaying } from "@/lib/use-playing";
 import { Results } from "./results";
 import { TileCover } from "./tile-cover";
 import { liveStreak, load, loadAnswerMode, loadPractice, saveAnswerMode, savePractice, storageKey, type Mode, type Result, type Saved } from "./saved";
@@ -66,7 +67,7 @@ const placeholder = ({ id, image }: Hidden): Revealed => ({ id, image, name: "�
 function Skeleton({ setup }: { setup: GuessSetup }) {
   return (
     <div className="mx-auto w-full max-w-5xl px-4 pt-6 sm:px-6">
-      <GameHeader title={setup.name} backHref="/guess" backLabel="Guess" />
+      <GameHeader title={setup.name} backHref="/guess" backLabel="Topics" />
       <div className="mt-6 h-[420px] animate-pulse rounded-[32px] bg-paper-deep" />
     </div>
   );
@@ -153,6 +154,7 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
   const inputRef = useRef<HTMLInputElement>(null);
   /** Bumped whenever a clue ends, so a slow answer check for an old clue is ignored. */
   const turn = useRef(0);
+  usePlaying(phase === "playing" || phase === "reveal");
 
   const clueApi = <T,>(body: ClueRequest, query = roundQuery) => post<T>("/api/guess/clue", { section: slug, query, ...(picking ? { pick: true } : {}), ...body });
 
@@ -239,38 +241,6 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
     setRevealed([]);
     window.scrollTo({ top: 0 });
     beginClue(0, m);
-  };
-
-  const startDaily = async () => {
-    const live = savedRef.current.live;
-    if (live && live.day === puzzle) {
-      setMode("daily");
-      setAnswerMode("typed");
-      setRoundQuery("");
-      // Resume. A clue that was on screen when they left counts as missed.
-      let ans = live.answers;
-      if (live.started === ans.length && ans.length < live.clues.length) {
-        ans = [...ans, { correct: false, seconds: SECONDS, hint: false, guesses: 0 }];
-        update((s) => ({ ...s, live: { ...live, answers: ans } }));
-        fetchReveal(ans.length - 1, live.clues[ans.length - 1].id, "daily", "", { seconds: SECONDS, hint: false, step: live.clues[ans.length - 1].steps?.length });
-      }
-      setClues(live.clues);
-      setAnswers(ans);
-      setRevealed(live.revealed);
-      if (ans.length >= live.clues.length) return finish("daily", live.clues, ans, live.revealed, "");
-      window.scrollTo({ top: 0 });
-      return beginClue(ans.length, "daily");
-    }
-    setPhase("loading");
-    try {
-      const data = await post<{ clues: Hidden[] }>("/api/guess/round", { section: slug, mode: "daily", day: puzzle });
-      if (data.clues.length < 3) throw new Error("Not enough photos yet");
-      update((s) => ({ ...s, live: { day: puzzle, clues: data.clues, answers: [], revealed: [], started: -1 } }));
-      startRound("daily", data.clues, "");
-    } catch (e) {
-      show((e as Error).message, 2500);
-      setPhase("menu");
-    }
   };
 
   const startFree = async () => {
@@ -527,13 +497,6 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
         loading={phase === "loading"}
         challenge={challenge}
         onChallenge={startChallenge}
-        onDaily={() => {
-          const done = saved.daily[puzzle];
-          if (done) {
-            setResult(done);
-            setPhase("done");
-          } else startDaily();
-        }}
         onFree={startFree}
         freeLeft={freeLeft}
         onRoom={startRoom}
@@ -569,10 +532,16 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
       : `${mode === "challenge" ? "Challenge" : "Free play"} · ${describe(setup, parseChoice(setup, new URLSearchParams(roundQuery)))}${picking ? " · pick from 4" : ""}`;
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 pt-4 pb-8 sm:px-6">
+    <div className="mx-auto flex w-full max-w-5xl flex-col gap-3 px-3 pt-3 pb-8 sm:gap-4 sm:px-6 sm:pt-4">
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="wide text-xl leading-none font-black uppercase sm:text-2xl">{setup.name}</h1>
-        <span className={`brut-sm rounded-full px-3 py-1 font-mono text-[11px] font-bold ${setup.bg}`}>{badge}</span>
+        <h1 className="wide text-xl leading-none font-black uppercase sm:text-2xl">
+          <span className="sm:hidden">{setup.short}</span>
+          <span className="hidden sm:inline">{setup.name}</span>
+        </h1>
+        <span className="font-mono text-xs font-bold sm:hidden">
+          {index + 1} / {clues.length}
+        </span>
+        <span className={`brut-sm hidden rounded-full px-3 py-1 font-mono text-[11px] font-bold sm:inline ${setup.bg}`}>{badge}</span>
         <span className="relative ml-auto font-display text-xl">
           <CountUp value={score} duration={0.5} />
           <AnimatePresence>
@@ -626,12 +595,12 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
         })}
       </div>
 
-      <div className="grid items-start gap-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      <div className="grid items-start gap-3 sm:gap-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         {/* Photo */}
-        <div className="relative mx-auto w-full max-w-[min(100%,calc(100dvh-260px))]">
+        <div className="relative mx-auto w-full max-w-[min(100%,calc(100dvh-230px))]">
           <motion.div
             key={clue.id}
-            className="brut relative aspect-square overflow-hidden rounded-[28px] bg-ink"
+            className="brut relative aspect-square overflow-hidden rounded-[20px] bg-ink sm:rounded-[28px]"
             initial={{ rotateY: 80, opacity: 0 }}
             animate={{ rotateY: 0, opacity: 1, x: shake % 2 ? [0, -12, 10, -6, 0] : [0, 12, -10, 6, 0] }}
             transition={{ rotateY: { type: "spring", stiffness: 160, damping: 18 }, x: { duration: 0.35 } }}
@@ -727,12 +696,12 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
         {/* Answer panel */}
         <div className="relative flex flex-col gap-3">
           <Toast toast={toast} />
-          <p className="font-mono text-xs font-bold capitalize">
+          <p className="hidden font-mono text-xs font-bold capitalize md:block">
             {noun} {index + 1} of {clues.length}
           </p>
           {!reveal ? (
             <>
-              <h2 className="wide text-3xl leading-none font-black uppercase">{setup.clue.prompt}</h2>
+              <h2 className="wide hidden text-3xl leading-none font-black uppercase md:block">{setup.clue.prompt}</h2>
               <LiveTier tier={tier} tiers={tiersFor(!!pace, setup.clue.stepLabels)} hint={paidHint} />
               {picking && clue.options ? (
                 <PickButtons options={clue.options} picked={picked} disabled={checking} onPick={pick} />

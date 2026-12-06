@@ -21,7 +21,7 @@ function JoinRoom() {
   const code = parseCode(value);
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-4 pt-6 pb-10 sm:px-6">
-      <GameHeader title="Play with friends" backHref="/guess" backLabel="Guess" />
+      <GameHeader title="Play with friends" backHref="/" backLabel="Home" />
       <form
         className="brut flex flex-col gap-4 rounded-[28px] bg-faces p-6 sm:p-8"
         onSubmit={(e) => {
