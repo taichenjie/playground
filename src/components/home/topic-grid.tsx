@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { AlbumLine } from "./album-line";
 import { GUESS_SLUGS, SETUPS, type GuessSlug } from "@/features/guess/setups";
 
 /** One short line under each topic's name. */
@@ -22,7 +23,7 @@ export function TopicGrid() {
             className={`brut-sm press flex h-24 flex-col justify-between rounded-2xl p-3 sm:h-28 sm:p-4 ${SETUPS[slug].bg}`}
           >
             <span className="text-lg font-extrabold sm:text-xl">{SETUPS[slug].short}</span>
-            <span className="font-mono text-[11px] font-bold">{LINE[slug]}</span>
+            <AlbumLine slug={slug} fallback={LINE[slug]} />
           </Link>
         </li>
       ))}

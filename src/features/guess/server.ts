@@ -25,6 +25,7 @@ import {
   parseChoice,
   pickOptions,
   pickRound,
+  easyFirst,
   poolFor,
   type AnswerMode,
   type Challenge,
@@ -203,7 +204,7 @@ export async function freeRound(setup: GuessSetup, choice: Choice, seen: string[
   if (!ladder) {
     const items = await playable(L, setup, nicheKey(setup, choice));
     const pool = poolFor(items, setup, choice);
-    const clues = pickRound(pool, setup, choice, Math.random, new Set(seen), choice.count).map(hide);
+    const clues = easyFirst(pickRound(pool, setup, choice, Math.random, new Set(seen), choice.count)).map(hide);
     return { clues: answer === "pick" ? await withOptions(L, setup, clues, items, nicheKey(setup, choice), choice) : clues, pool: pool.length };
   }
   const items = await ladderPlayable(L, setup, ladder, nicheKey(setup, choice));
@@ -211,7 +212,7 @@ export async function freeRound(setup: GuessSetup, choice: Choice, seen: string[
   const answerOf = new Map(items.flatMap((x) => x.photos.map((p) => [p.id, x.answerId] as const)));
   const recent = new Set(seen.slice(-RECENT_LADDERS).flatMap((id) => ladderPhotoIds(id).flatMap((p) => answerOf.get(p) ?? [])));
   const seenPhotos = new Set(seen.flatMap(ladderPhotoIds));
-  const clues = pickRound(pool, setup, choice, Math.random, recent, choice.count).flatMap((x) => hideLadder(x, ladder, Math.random, seenPhotos) ?? []);
+  const clues = easyFirst(pickRound(pool, setup, choice, Math.random, recent, choice.count)).flatMap((x) => hideLadder(x, ladder, Math.random, seenPhotos) ?? []);
   return { clues: answer === "pick" ? await withOptions(L, setup, clues, items, nicheKey(setup, choice), choice) : clues, pool: pool.length };
 }
 

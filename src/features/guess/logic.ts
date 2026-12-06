@@ -6,7 +6,7 @@
 
 import { mulberry32 } from "../../lib/daily.ts";
 import { facetCounts, matchesFilter, type FacetFilter, type Facets, type Level } from "../../lib/guess/filters.ts";
-import { isReach, type Reach } from "../../lib/guess/levels.ts";
+import { isReach, PICTURE_LEVELS, type PictureLevel, type Reach } from "../../lib/guess/levels.ts";
 import { ROUND, ROUND_CHOICES, SECONDS } from "../../lib/guess/scoring.ts";
 import type { FacetOption, GuessSetup, ThemeSetup } from "./setups.ts";
 
@@ -199,6 +199,22 @@ export function pickRound<T extends Item>(pool: T[], setup: GuessSetup, c: Pick<
     [out[i], out[j]] = [out[j], out[i]];
   }
   return out;
+}
+
+/**
+ * A free-play round climbs: Easy pictures first and Hard ones last, keeping
+ * the draw's order within each level, so every round ends on its toughest
+ * (and the Final, worth double, is one of them). Unknown levels count as Medium.
+ */
+export function easyFirst<T extends Item>(items: T[]): T[] {
+  const rank = (x: T) => {
+    const i = PICTURE_LEVELS.indexOf(x.facets.level?.[0] as PictureLevel);
+    return i < 0 ? 1 : i;
+  };
+  return items
+    .map((x, i) => ({ x, i }))
+    .sort((a, b) => rank(a.x) - rank(b.x) || a.i - b.i)
+    .map(({ x }) => x);
 }
 
 /** FNV-1a hash of a string, for seeds. */

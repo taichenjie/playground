@@ -8,7 +8,7 @@ import { CountUp } from "@/components/motion/count-up";
 import { GameHeader } from "@/components/games/game-header";
 import { Toast, useToast } from "@/components/games/toast";
 import { advanceStreak } from "@/lib/daily";
-import { pointsFor, scoreOf, tierAt, tierAtStep, tierFor, tiersFor, type Answer } from "@/lib/guess/scoring";
+import { bonusFor, onCombo, pointsFor, scoreOf, tierAt, tierAtStep, tierFor, tiersFor, type Answer } from "@/lib/guess/scoring";
 import { browserTimeZone, withHome } from "@/lib/guess/levels";
 import { writeJSON } from "@/lib/storage";
 import { useDailyPuzzle } from "@/lib/use-daily-puzzle";
@@ -37,6 +37,8 @@ import { LiveTier, TierBadge } from "./badges";
 import { KIND_LABEL, LadderStrip } from "./ladder";
 import { Menu } from "./menu";
 import { usePlaying } from "@/lib/use-playing";
+import { feel, setSoundOn, soundOn } from "@/lib/feel";
+import { collect } from "../album";
 import { Results } from "./results";
 import { TileCover } from "./tile-cover";
 import { liveStreak, load, loadAnswerMode, loadPractice, saveAnswerMode, savePractice, storageKey, type Mode, type Result, type Saved } from "./saved";
@@ -150,6 +152,7 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
   const [startedAt, setStartedAt] = useState(0);
   const [now, setNow] = useState(0);
   const [confirmExit, setConfirmExit] = useState(false);
+  const [sound, setSound] = useState(soundOn);
   const [result, setResult] = useState<Result | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   /** Bumped whenever a clue ends, so a slow answer check for an old clue is ignored. */
@@ -219,6 +222,7 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
       ...(m !== "daily" && picking ? { answer: "pick" as const } : {}),
     };
     const score = scoreOf(ans);
+    collect(slug, ans.flatMap((a, i) => (a.correct && rev[i] ? [plain(rev[i].name)] : [])));
     const seen = (s: Saved) => [...s.seen, ...cs.map((c) => c.id)].slice(-150);
     if (m === "daily") {
       update((s) => ({ ...s, live: null, daily: { ...s.daily, [puzzle]: r }, streak: advanceStreak(s.streak, puzzle, true), seen: seen(s) }));
@@ -306,6 +310,8 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
   const finishClue = (correct: boolean, opts: { typed?: string; forgiven?: boolean; used?: number; clue?: Revealed } = {}) => {
     if (phase !== "playing" || !clue) return;
     turn.current++;
+    // Solo rounds: combos and the Final multiply points (the Daily Ten and live rooms don't).
+    const bonus = mode === "daily" ? 1 : bonusFor(answers, index, clues.length);
     const a: Answer = {
       correct,
       seconds: Math.min(SECONDS, elapsed),
@@ -315,7 +321,9 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
       forgiven: opts.forgiven,
       ...(picking ? { picked: true as const } : {}),
       ...(pace ? { step } : {}),
+      ...(bonus > 1 ? { bonus } : {}),
     };
+    feel(correct ? "right" : "wrong", bonus);
     const nextAnswers = [...answers, a];
     setAnswers(nextAnswers);
     if (opts.clue) setRevealed((prev) => Object.assign([...prev], { [index]: opts.clue }));
@@ -519,6 +527,10 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
   const score = scoreOf(answers);
   const { blur, zoom, visible } = reveal ? { blur: 0, zoom: 1, visible: true } : revealFrame(setup.clue.reveal, elapsed, SECONDS, setup.clue.zoom);
   const noun = setup.clue.noun;
+  // What this picture plays for: the Final and combos (solo rounds only).
+  const isFinal = mode !== "daily" && clues.length > 1 && index === clues.length - 1;
+  const combo = mode !== "daily" && onCombo(answers.slice(0, index));
+  const bonusLabel = isFinal && combo ? "Final + combo ×3" : isFinal ? "Final ×2" : combo ? "Combo ×2" : null;
   // A ladder shows one of its photos large: the newest, or one tapped in the strip below.
   const endedOn = Math.max(0, (lastAnswer?.step ?? 1) - 1);
   const viewIdx = !ladder ? 0 : viewing && viewing.at === (reveal ? -1 : step) ? viewing.i : reveal ? endedOn : step - 1;
@@ -542,6 +554,19 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
           {index + 1} / {clues.length}
         </span>
         <span className={`brut-sm hidden rounded-full px-3 py-1 font-mono text-[11px] font-bold sm:inline ${setup.bg}`}>{badge}</span>
+        <AnimatePresence>
+          {bonusLabel && (
+            <motion.span
+              key={bonusLabel}
+              initial={{ scale: 0.5, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.5, opacity: 0 }}
+              className="rounded-full border-2 border-ink bg-daily px-2.5 py-0.5 font-display text-xs"
+            >
+              {bonusLabel}
+            </motion.span>
+          )}
+        </AnimatePresence>
         <span className="relative ml-auto font-display text-xl">
           <CountUp value={score} duration={0.5} />
           <AnimatePresence>
@@ -560,6 +585,17 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
             )}
           </AnimatePresence>
         </span>
+        <button
+          type="button"
+          aria-pressed={sound}
+          onClick={() => {
+            setSound(!sound);
+            setSoundOn(!sound);
+          }}
+          className="brut-sm press rounded-full bg-paper px-3 py-1 text-xs font-extrabold"
+        >
+          {sound ? "Sound on" : "Sound off"}
+        </button>
         {confirmExit ? (
           <span className="flex flex-wrap items-center gap-2">
             <span className="font-mono text-[11px] font-bold">

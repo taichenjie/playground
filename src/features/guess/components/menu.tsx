@@ -12,6 +12,7 @@ import { FREE_ROUNDS_PER_DAY, roundsLeftLabel } from "../practice";
 import { plural, type GuessSetup } from "../setups";
 import { Chip, FilterRow, Fold } from "./chips";
 import { ThemedPicker } from "./picker";
+import { albumCount } from "../album";
 import type { Saved } from "./saved";
 
 type Counts = { pool: number; facets: Record<string, Record<string, number>> };
@@ -125,6 +126,7 @@ export function Menu({
         <p className="font-mono text-xs font-bold">
           {roundsLeftLabel(freeLeft)}
           {saved.free.rounds > 0 && ` · your best ${saved.free.best}`}
+          {albumCount(setup.slug) > 0 && ` · Album ${albumCount(setup.slug)}`}
         </p>
         {out && (
           <p className="mt-3 rounded-2xl border-2 border-dashed border-ink px-4 py-3 text-sm leading-relaxed font-medium">

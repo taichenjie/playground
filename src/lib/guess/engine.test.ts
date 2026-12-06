@@ -9,7 +9,7 @@ import { Library } from "./library.ts";
 import { isReported, nicheRatings, recordPlays, reportClue, sectionStats, sqliteSql, STORE_SCHEMA, type Play } from "./store.ts";
 import { facetCounts, matchesFilter } from "./filters.ts";
 import { homeFromTimeZone, levelByFame, shiftLevel, withHome, withOverride } from "./levels.ts";
-import { pointsFor } from "./scoring.ts";
+import { bonusFor, onCombo, pointsFor } from "./scoring.ts";
 import { contextualRating, famePercentiles, NICHE_FULL_PLAYS, NICHE_MIN_PLAYS, playScore, priorRating, successChance, updateRating } from "./rating.ts";
 
 describe("points", () => {
@@ -304,5 +304,27 @@ describe("automatic photo checks", () => {
     assert.ok(!checkPhoto({ ...good, face: { ...face, inFrame: false } }, PEOPLE_RULES).passed, "cut off");
     assert.ok(!checkPhoto({ ...good, face: { ...face, count: 0 } }, PEOPLE_RULES).passed, "no face");
     assert.ok(!checkPhoto({ ...good, face: { ...face, size: 0.15 } }, PEOPLE_RULES).passed, "face too small");
+  });
+});
+
+describe("combo and Final bonus", () => {
+  const right = { correct: true, seconds: 1, hint: false, guesses: 1 };
+  const wrong = { correct: false, seconds: 15, hint: false, guesses: 3 };
+  it("needs three right in a row, and a miss breaks it", () => {
+    assert.equal(onCombo([right, right]), false);
+    assert.equal(onCombo([right, right, right]), true);
+    assert.equal(onCombo([right, right, right, wrong]), false);
+    assert.equal(onCombo([wrong, right, right, right]), true);
+  });
+  it("doubles on a combo or the Final, and triples on both", () => {
+    assert.equal(bonusFor([], 0, 10), 1);
+    assert.equal(bonusFor([right, right, right], 3, 10), 2);
+    assert.equal(bonusFor([wrong], 9, 10), 2);
+    assert.equal(bonusFor([right, right, right], 9, 10), 3);
+  });
+  it("multiplies the points", () => {
+    assert.equal(pointsFor({ ...right, bonus: 2 }), 500);
+    assert.equal(pointsFor({ ...right, hint: true, bonus: 3 }), 375);
+    assert.equal(pointsFor({ ...wrong, bonus: 3 }), 0);
   });
 });

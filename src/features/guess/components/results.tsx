@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { CountUp } from "@/components/motion/count-up";
 import { GameHeader } from "@/components/games/game-header";
@@ -146,8 +147,13 @@ export function Results({
               Play another {result.clues.length === ROUND ? "ten" : result.clues.length} →
             </button>
           )}
+          {!onAgain && result.mode !== "daily" && (
+            <Link href="/daily" className="brut press rounded-full bg-faces px-6 py-2.5 font-extrabold">
+              Play today’s Daily →
+            </Link>
+          )}
           <button type="button" onClick={onMenu} className="brut press rounded-full bg-paper px-6 py-2.5 font-extrabold">
-            {result.mode === "free" ? "Change filters" : "Free play →"}
+            {result.mode === "free" ? "Change the mix" : "Free play →"}
           </button>
         </div>
         {freeNote && (
