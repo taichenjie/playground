@@ -41,6 +41,7 @@ import { SETUPS } from "../src/features/guess/setups.ts";
 import { PHOTO_RULES, checkPhoto } from "../src/lib/guess/quality.ts";
 import { loadFaceDetector, measureFace } from "./lib/face-detector.ts";
 import { measure } from "./lib/photo-metrics.ts";
+import { contentGate, closeContentModels } from "./lib/content-gate.ts";
 
 const OUT_JSON = "src/features/object/photos.json";
 const OUT_DIR = "public/objects";
@@ -251,6 +252,8 @@ if (!dryRun) {
   console.log("Loading the face detector…");
   await loadFaceDetector();
 }
+// Every photo must also show its object clearly, without its name (src/lib/guess/content.ts).
+const content = dryRun ? null : await contentGate("objects", OBJECTS.map((x) => ({ id: x.id, name: x.name, aliases: x.aliases })));
 
 const tally = { added: 0, failedChecks: 0, notFree: 0, tooSmall: 0 };
 for (const [n, o] of list.entries()) {
@@ -290,7 +293,7 @@ for (const [n, o] of list.entries()) {
     try {
       const s = await store(d.thumb);
       if (photos.some((p) => p.id === s.id)) continue;
-      const result = await checks(s.path);
+      const result = await content!(s.path, o.id, await checks(s.path));
       photos.push({ id: s.id, object: o.id, image: s.image, file, credit: d.credit, width: s.width, height: s.height, focus: s.focus, checks: result, status: "unreviewed" });
       if (result.passed) {
         left--;
@@ -310,6 +313,7 @@ for (const [n, o] of list.entries()) {
 }
 
 if (!dryRun) save();
+closeContentModels();
 console.log(
   `\nDone: ${tally.added} photos added, ${tally.failedChecks} failed the checks, ${tally.notFree} not freely licensed, ${tally.tooSmall} too small to zoom.`,
 );

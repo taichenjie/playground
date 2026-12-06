@@ -146,7 +146,7 @@ describe("country levels", () => {
     assert.deepEqual(countryPhotoTags(ma, "landmark"), { level: "medium", reach: "global" });
     assert.deepEqual(countryPhotoTags(td, "flag"), { level: "hard", reach: "africa" });
     assert.ok([...EASY_COUNTRIES].every((id) => KNOWN.has(id)));
-    assert.deepEqual(DAILY_COUNTRY_KINDS, ["landmark", "flag", "map"]);
+    assert.deepEqual(DAILY_COUNTRY_KINDS, ["flag", "map"]);
   });
 
   it("plays the well-known countries in Mix and the daily, each level on its own, every country once a continent is picked", () => {

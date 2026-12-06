@@ -12,12 +12,13 @@ import { getMeta, retireMissing, setMeta, setQuality, upsertAnswer, upsertClue, 
 import type { Facets } from "../../lib/guess/filters.ts";
 import { priorRating } from "../../lib/guess/rating.ts";
 import { hash, type Credit, type Focus } from "../guess/logic.ts";
+import { BLANK_REJECTED, type BlankDesign } from "./blank.ts";
 import { categoryOf } from "./categories.ts";
 import { brandTags } from "../guess/levels.ts";
 
 export const SECTION = "brands";
 /** Bump when the way the import or photos.json maps into the database changes, to force a re-sync. */
-const SYNC_RULES = "2: picture levels and region tags";
+const SYNC_RULES = "4: only blank logos play";
 
 /** A brand or team as scripts/import-brands.ts writes it. */
 export type ImportedBrand = {
@@ -61,6 +62,10 @@ export type BrandPhoto = {
   /** For a product photo: where the zoom starts. */
   focus?: Focus;
   checks: { passed: boolean; failures: string[] };
+  /** For a logo: the copy with its lettering erased (scripts/blank-logos.ts), set only when enough design is left. Only blank logos play. */
+  blank?: string;
+  /** For a logo: what blanking measured (see blank.ts). */
+  design?: BlankDesign;
   status: "unreviewed" | "allowed" | "rejected";
 };
 
@@ -91,11 +96,14 @@ export function syncBrands(db: Db, brands: ImportedBrand[], photos: BrandPhoto[]
       const b = byQid.get(p.brand);
       if (!b) continue;
       const easiness = Math.min(1, rank.get(b.qid)! + (p.kind === "logo" ? 0.1 : 0));
+      // Logos play only blank, with the name erased and a design left (cj, December 2026); wordmarks stay out.
+      // Product photos don't play: they either show the name or are too generic to guess (cj, December 2026).
+      const logoOk = p.kind === "logo" && !!p.blank && !BLANK_REJECTED[p.brand];
       upsertClue(db, {
         id: p.id,
         answerId: answerIdFor(b.qid),
         kind: p.kind,
-        media: p.image,
+        media: p.kind === "logo" && p.blank ? p.blank : p.image,
         credit: p.credit,
         width: p.width,
         height: p.height,
@@ -104,7 +112,8 @@ export function syncBrands(db: Db, brands: ImportedBrand[], photos: BrandPhoto[]
         prior: priorRating(easiness),
         reviewed: p.status === "allowed" ? "approved" : p.status === "rejected" ? "rejected" : null,
       });
-      setQuality(db, p.id, p.checks, p.checks.passed);
+      const checks = logoOk ? p.checks : { passed: false, failures: [...p.checks.failures, p.kind === "logo" ? "logo: no blank version with a design left" : "product photos don't play"] };
+      setQuality(db, p.id, checks, checks.passed);
     }
     const keep = new Set(photos.map((p) => p.id));
     const stale = db.prepare("SELECT c.id FROM clues c JOIN answers a ON a.id = c.answer_id WHERE a.section = ? AND c.status != 'rejected'").all(SECTION) as { id: string }[];

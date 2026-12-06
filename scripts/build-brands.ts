@@ -22,7 +22,7 @@
  *   npm run brands                        every brand and team
  *   npm run brands -- --first 30          only the 30 best known (a quick sample)
  *   npm run brands -- --category cars     only these categories (comma-separated)
- *   npm run brands -- --logos-only        skip product photos
+ *   npm run brands -- --products          also fetch product photos (they don't play)
  *   npm run brands -- --dry-run           list what it would fetch
  */
 
@@ -38,6 +38,7 @@ import { PHOTO_RULES, checkPhoto } from "../src/lib/guess/quality.ts";
 import { IMPORT_FILE } from "./brand-catalog.ts";
 import { loadFaceDetector, measureFace } from "./lib/face-detector.ts";
 import { measure } from "./lib/photo-metrics.ts";
+import { contentGate, closeContentModels } from "./lib/content-gate.ts";
 import { FREE, chunks, get, sleep, strip } from "./lib/wikimedia.ts";
 
 const OUT_JSON = "src/features/brand/photos.json";
@@ -57,7 +58,8 @@ const arg = (name: string) => {
   return i >= 0 ? args[i + 1] : undefined;
 };
 const dryRun = args.includes("--dry-run");
-const logosOnly = args.includes("--logos-only");
+// Only blank logos play (cj, December 2026), so product photos download only with --products.
+const logosOnly = !args.includes("--products");
 const first = Number(arg("--first")) || Infinity;
 const categories = arg("--category")?.split(",");
 
@@ -191,6 +193,8 @@ if (!dryRun) {
   mkdirSync(OUT_DIR, { recursive: true });
   if (!logosOnly) await loadFaceDetector();
 }
+// Product photos must also show a product, not a booth or shop sign with the name (src/lib/guess/content.ts).
+const content = dryRun || logosOnly ? null : await contentGate("brands", brands.map((x) => ({ id: x.qid, name: x.name, aliases: x.aliases })));
 
 const tally = { logos: 0, products: 0, failed: 0, notFree: 0 };
 for (const [n, b] of list.entries()) {
@@ -241,7 +245,7 @@ for (const [n, b] of list.entries()) {
     try {
       const s = await storeProduct(d.thumb);
       if (photos.some((p) => p.id === s.id)) continue;
-      const checks = await productChecks(s.path);
+      const checks = await content!(s.path, b.qid, await productChecks(s.path));
       photos.push({ id: s.id, brand: b.qid, kind: "product", image: s.image, file, credit: d.credit, width: s.width, height: s.height, focus: s.focus, checks, status: "unreviewed" });
       if (checks.passed) {
         left--;
@@ -259,6 +263,7 @@ for (const [n, b] of list.entries()) {
 }
 
 if (!dryRun) write();
+closeContentModels();
 console.log(`\nDone: ${tally.logos} logos and ${tally.products} product photos added, ${tally.failed} failed the checks, ${tally.notFree} not freely licensed.`);
 const playable = new Set(photos.filter((p) => p.checks.passed && p.status !== "rejected").map((p) => p.brand));
 console.log(`${playable.size} of ${brands.length} brands and teams can be played, in ${OUT_JSON}.`);

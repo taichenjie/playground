@@ -63,8 +63,8 @@ export const countryLevel = (iso: string, known: boolean): PictureLevel => (EASY
 /** How much harder a kind of photo is than the country itself: a flag shows it plainly, a street scene barely. */
 export const KIND_SHIFT: Record<string, number> = { flag: 0, map: 0, money: 0, landmark: 0, food: 1, culture: 1, street: 2, nature: 2 };
 
-/** The only kinds of country photo the Daily may use (no random street scenes). */
-export const DAILY_COUNTRY_KINDS = ["landmark", "flag", "map"];
+/** The only kinds of country photo the Daily may use: pictures that stand alone. */
+export const DAILY_COUNTRY_KINDS = ["flag", "map"];
 
 /** A country photo: its country's level made harder by the photo's kind. The 50 well-known countries are Global; the rest are tagged with their continent. */
 export const countryPhotoTags = (c: { id: string; known: boolean; continent: string }, kind: string): Tags => ({

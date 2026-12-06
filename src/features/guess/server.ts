@@ -39,6 +39,7 @@ import {
 } from "./logic";
 import { ROOM, type RoomClue } from "./room/logic";
 import { SETUPS, type GuessSetup, type GuessSlug } from "./setups";
+import { commonsFile } from "@/features/guess-daily/logic";
 
 /*
  * Every Guess section on the shared engine. The browser only ever gets photo
@@ -458,7 +459,8 @@ export async function roomRound(setup: GuessSetup, choice: Choice): Promise<{ cl
 /* ---------- The Pixiq Daily ---------- */
 
 /** A picture the Daily of 6 can use, from one section: shown whole and sharp (no zoom, no tiles). */
-export type DailyCandidate = { id: string; answerId: string; image: string; kind: string; level: PictureLevel; reach: Reach; rating: number; logo?: true; section: GuessSlug };
+/** `file`: the Commons file the photo came from; `names`: the answer's name and other names (for the Daily's picture check). */
+export type DailyCandidate = { id: string; answerId: string; image: string; kind: string; level: PictureLevel; reach: Reach; rating: number; logo?: true; section: GuessSlug; file: string; names: string[] };
 
 /**
  * A section's pictures for the Daily: what its unfiltered play allows (grown
@@ -468,24 +470,35 @@ export type DailyCandidate = { id: string; answerId: string; image: string; kind
  * library's own, not learned ones, so every copy of the server picks the
  * same six.
  */
+/** A photo's Commons file name and its answer's names. */
+const origin = (r: { name: string; aliases: string[]; credit: unknown }) => ({
+  file: commonsFile((r.credit as { source?: unknown } | null)?.source),
+  names: [r.name, ...r.aliases],
+});
+
 export async function dailyCandidates(slug: GuessSlug, kinds?: string[]): Promise<DailyCandidate[]> {
   const L = await library();
   const setup = SETUPS[slug];
   const tagged = (x: Pick<Item, "facets">) => ({ level: (x.facets.level?.[0] ?? "medium") as PictureLevel, reach: (x.facets.reach?.[0] ?? "global") as Reach });
   if (setup.clue.ladder) {
     const rows = L.section(setup.library).query(setup.base).filter((r) => !kinds || kinds.includes(r.kind));
-    return rows.map((r) => ({ id: r.clueId, answerId: r.answerId, image: r.media, kind: r.kind, rating: r.rating, section: slug, ...tagged({ facets: withTags(r, r.facets) }) }));
+    return rows.map((r) => ({ id: r.clueId, answerId: r.answerId, image: r.media, kind: r.kind, rating: r.rating, section: slug, ...origin(r), ...tagged({ facets: withTags(r, r.facets) }) }));
   }
-  return matching(await playable(L, setup, setup.slug, false), setup, EVERYONE).map((x) => ({
-    id: x.id,
-    answerId: x.answerId,
-    image: x.image,
-    kind: x.tiles ? "logo" : "photo",
-    rating: x.rating,
-    section: slug,
-    ...tagged(x),
-    ...(x.tiles ? { logo: true as const } : {}),
-  }));
+  const section = L.section(setup.library);
+  return matching(await playable(L, setup, setup.slug, false), setup, EVERYONE).map((x) => {
+    const r = section.clue(x.id);
+    return {
+      id: x.id,
+      answerId: x.answerId,
+      image: x.image,
+      kind: r?.kind ?? (x.tiles ? "logo" : "photo"),
+      rating: x.rating,
+      section: slug,
+      ...(r ? origin(r) : { file: "", names: [] }),
+      ...tagged(x),
+      ...(x.tiles ? { logo: true as const } : {}),
+    };
+  });
 }
 
 /** A Daily picture's answer, for judging and the results: its names, a short tag, its credit, and the names of everyone else in its library. */

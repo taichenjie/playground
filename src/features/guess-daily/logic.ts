@@ -29,15 +29,72 @@ export const TOPICS: { id: Topic; label: string; sections: string[] }[] = [
 ];
 export const topicLabel = (t: Topic) => TOPICS.find((x) => x.id === t)?.label ?? t;
 
-/** Guess the Country plays in the Daily only through pictures that stand alone: a landmark, the flag or the map. */
-export const COUNTRY_KINDS = ["landmark", "flag", "map"];
+/**
+ * Guess the Country plays in the Daily only through its flag or its map.
+ * Landmark photos looked fine on paper but too many were moody scenery (a
+ * mosque in silhouette at sunset) that only experts could place.
+ */
+export const COUNTRY_KINDS = ["flag", "map"];
+
+/** Folds a name or file name to plain lowercase words: "Mute_Swan Emsworth2.JPG" → " mute swan emsworth2 ". */
+const fold = (s: string) =>
+  ` ${s
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim()} `;
+
+/** The Commons file a photo came from, from its credit link ("…/wiki/File:Mute_Swan_Emsworth2.JPG"). */
+export function commonsFile(source: unknown): string {
+  if (typeof source !== "string") return "";
+  const at = source.indexOf("/File:");
+  if (at < 0) return "";
+  const raw = source.slice(at + 6);
+  let name = raw;
+  try {
+    name = decodeURIComponent(raw);
+  } catch {}
+  return name.replace(/_/g, " ").replace(/\.[a-z0-9]+$/i, "");
+}
+
+/** Whether a file name names the answer (or one of its other names) as whole words. */
+export function fileNames(file: string, names: string[]): boolean {
+  const f = fold(file);
+  return names.some((n) => {
+    const w = fold(n.replace(/\s*\(.*?\)\s*/g, " "));
+    return w.trim().length >= 3 && f.includes(w);
+  });
+}
 
 /**
- * In the Daily a landmark counts one level harder than its country: shown on
- * its own, without the flag beside it, a landmark of an Easy country plays
- * as Medium and one of a Medium country as Hard.
+ * Whether a picture is clear enough to stand alone in the Daily, where it is
+ * shown once, whole, with no zoom or ladder to help. Free play keeps every
+ * picture; the Daily is stricter:
+ *
+ * - Animal, Object, Food: the photo's own file name must name the answer.
+ *   Photos found only through a category or a "depicts" tag are often wide
+ *   scenes with the subject tiny or missing (a bridge over a river, "Mute
+ *   swan"); a file named after the animal nearly always shows it.
+ * - Brand: the logo, never a product photo. Product photos include trade
+ *   shows, shops and offices with the name on a sign.
+ * - Country: the flag or the map (see COUNTRY_KINDS).
  */
-export const DAILY_KIND_SHIFT: Record<string, number> = { landmark: 1 };
+export function dailyFit(topic: Topic, pic: { kind: string; file: string; names: string[] }): boolean {
+  switch (topic) {
+    case "animal":
+      return pic.kind === "adult" && fileNames(pic.file, pic.names);
+    case "object":
+    case "food":
+      return fileNames(pic.file, pic.names);
+    case "brand":
+      return pic.kind === "logo";
+    case "country":
+      return COUNTRY_KINDS.includes(pic.kind);
+    default:
+      return true;
+  }
+}
 
 /** A picture as the browser gets it while playing: no name, only the answer's shape. `logo`: shown whole on white. */
 export type DailyPicture = { slot: number; topic: Topic; label: string; image: string; shape: string; logo?: true };

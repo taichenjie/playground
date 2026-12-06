@@ -13,38 +13,20 @@
  */
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { ListObjectsV2Command, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { PutObjectCommand } from "@aws-sdk/client-s3";
+import { existingKeys as listKeys, r2 } from "./lib/r2.ts";
 
 /** Local folders under public/, each uploaded under the same name ("faces/…", "countries/…"). */
 const FOLDERS = ["faces", "countries", "objects", "animals", "foods", "brands"];
 
-if (existsSync(".env.local")) process.loadEnvFile(".env.local");
-
-const need = ["R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET"] as const;
-const missing = need.filter((k) => !process.env[k]);
-if (missing.length) {
-  console.error(`Missing in .env.local: ${missing.join(", ")}. See "Who's That? photos" in the README.`);
+const bucketInfo = r2();
+if ("missing" in bucketInfo) {
+  console.error(`Missing in .env.local: ${bucketInfo.missing.join(", ")}. See "Who's That? photos" in the README.`);
   process.exit(1);
 }
-
+const { client, bucket } = bucketInfo;
 const dryRun = process.argv.includes("--dry-run");
-const bucket = process.env.R2_BUCKET!;
-const client = new S3Client({
-  region: "auto",
-  endpoint: `https://${process.env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
-  credentials: { accessKeyId: process.env.R2_ACCESS_KEY_ID!, secretAccessKey: process.env.R2_SECRET_ACCESS_KEY! },
-});
-
-async function existingKeys(prefix: string) {
-  const keys = new Set<string>();
-  let token: string | undefined;
-  do {
-    const page = await client.send(new ListObjectsV2Command({ Bucket: bucket, Prefix: prefix, ContinuationToken: token }));
-    for (const o of page.Contents ?? []) if (o.Key) keys.add(o.Key);
-    token = page.IsTruncated ? page.NextContinuationToken : undefined;
-  } while (token);
-  return keys;
-}
+const existingKeys = (prefix: string) => listKeys(client, bucket, prefix);
 
 async function main() {
   for (const folder of FOLDERS) await upload(`public/${folder}`, `${folder}/`);

@@ -32,6 +32,7 @@ import type { FoodPhoto, ImportedFood } from "../src/features/food/library.ts";
 import { PHOTO_RULES, checkPhoto } from "../src/lib/guess/quality.ts";
 import { loadFaceDetector, measureFace } from "./lib/face-detector.ts";
 import { measure } from "./lib/photo-metrics.ts";
+import { contentGate, closeContentModels } from "./lib/content-gate.ts";
 import { IMPORT_FILE } from "./food-catalog.ts";
 
 const OUT_JSON = "src/features/food/photos.json";
@@ -193,6 +194,8 @@ if (!dryRun) {
   console.log("Loading the face detector…");
   await loadFaceDetector();
 }
+// Every photo must also show its food clearly, without its name (src/lib/guess/content.ts).
+const content = dryRun ? null : await contentGate("foods", foods.map((x) => ({ id: x.qid, name: x.name, aliases: x.aliases })));
 
 const tally = { added: 0, failedChecks: 0, notFree: 0, short: 0 };
 for (const [n, f] of list.entries()) {
@@ -230,7 +233,7 @@ for (const [n, f] of list.entries()) {
     try {
       const s = await store(d.thumb);
       if (photos.some((p) => p.id === s.id)) continue;
-      const result = await checks(s.path);
+      const result = await content!(s.path, f.qid, await checks(s.path));
       photos.push({ id: s.id, food: f.qid, image: s.image, file, credit: d.credit, width: s.width, height: s.height, checks: result, status: "unreviewed" });
       if (result.passed) {
         need--;
@@ -253,6 +256,7 @@ for (const [n, f] of list.entries()) {
 }
 
 if (!dryRun) save();
+closeContentModels();
 console.log(`\nDone: ${tally.added} photos added, ${tally.failedChecks} failed the checks, ${tally.notFree} not freely licensed, ${tally.short} foods still short.`);
 const playable = new Set(photos.filter((p) => p.checks.passed && p.status !== "rejected").map((p) => p.food));
 console.log(`${playable.size} of ${foods.length} foods have a playable photo, in ${OUT_JSON}.`);
