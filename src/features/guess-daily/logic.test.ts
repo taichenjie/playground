@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { DAILY, answerShape, letterFeedback, pickDaily, ratingFor, shareText, weekdayOf, type Candidate, type Topic } from "./logic.ts";
+import { DAILY, answerShape, commonsFile, dailyFit, fileNames, letterFeedback, pickDaily, ratingFor, shareText, weekdayOf, type Candidate, type Topic } from "./logic.ts";
 import type { PictureLevel, Reach } from "../../lib/guess/levels.ts";
 
 const make = (topic: string, n: number, level: PictureLevel, reach: Reach = "global"): Candidate[] =>
@@ -135,4 +135,26 @@ test("share text: number, rating, time and the grid of squares", () => {
     shareText(12, ["first", "first", "later", "first", "miss", "first"], 48, "https://example.com/daily"),
     "Pixiq #12 · Sharp · 0:48\n🟩🟩🟨\n🟩⬜🟩\nhttps://example.com/daily",
   );
+});
+
+test("only pictures that stand alone play in the Daily", () => {
+  const swan = ["Mute swan", "swan", "Cygnus olor"];
+  const file = (url: string) => commonsFile(`https://commons.wikimedia.org/wiki/File:${url}`);
+  assert.equal(file("Mute_Swan_Emsworth2.JPG"), "Mute Swan Emsworth2");
+  assert.equal(file("Cygne_tubercul%C3%A9_DSCF9982.jpg"), "Cygne tuberculé DSCF9982");
+  assert.equal(commonsFile(undefined), "");
+  // Animals: a grown animal in a photo named after it (any of its names), never a wide scene.
+  assert.ok(dailyFit("animal", { kind: "adult", file: file("Mute_Swan_Emsworth2.JPG"), names: swan }));
+  assert.ok(dailyFit("animal", { kind: "adult", file: file("Cygnus_olor_in_Lausanne.jpg"), names: swan }));
+  assert.ok(!dailyFit("animal", { kind: "adult", file: file("20230304_Leinthalerbr%C3%BCcke_03.jpg"), names: swan }));
+  assert.ok(!dailyFit("animal", { kind: "baby", file: "Mute swan cygnets", names: swan }));
+  // Whole words only, and disambiguations ignored.
+  assert.ok(!fileNames("Beltway at night", ["Belt"]));
+  assert.ok(fileNames("Leather belt, brown", ["Belt (clothing)"]));
+  // Brands: the logo only. Countries: the flag or the map only.
+  assert.ok(dailyFit("brand", { kind: "logo", file: "Haier logo", names: ["Haier"] }));
+  assert.ok(!dailyFit("brand", { kind: "product", file: "CES 2012 - Haier (6764015553)", names: ["Haier"] }));
+  assert.ok(dailyFit("country", { kind: "flag", file: "", names: ["Morocco"] }));
+  assert.ok(!dailyFit("country", { kind: "landmark", file: "Sunshine on mosque Hassan II", names: ["Morocco"] }));
+  assert.ok(dailyFit("face", { kind: "photo", file: "", names: ["Greta Thunberg"] }));
 });

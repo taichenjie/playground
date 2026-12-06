@@ -33,7 +33,9 @@
     "brands:import": "node scripts/import-brands.ts",
     "brands": "node scripts/build-brands.ts",
     "views": "node scripts/fetch-views.ts",
-    "genders": "node scripts/fetch-genders.ts"
+    "genders": "node scripts/fetch-genders.ts",
+    "photos:content": "node scripts/check-content.ts",
+    "logos:blank": "node scripts/blank-logos.ts"
   },
   "dependencies": {
     "@opennextjs/cloudflare": "^1.20.20",
@@ -46,6 +48,8 @@
   "devDependencies": {
     "@aws-sdk/client-s3": "^3.1177.0",
     "@cloudflare/workers-types": "5.20261117.1",
+    "@gutenye/ocr-node": "^1.4.9",
+    "@huggingface/transformers": "^4.3.2",
     "@tailwindcss/turbopack": "4.3.3",
     "@tensorflow/tfjs-backend-wasm": "^4.22.0",
     "@tensorflow/tfjs-converter": "^4.22.0",

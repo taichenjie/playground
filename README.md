@@ -262,12 +262,11 @@ affiliated with or endorsed by any brand.") and a takedown contact.
    `src/features/brand/brands.json` (names, categories, region, fame, logo
    files, pictures). It lists titles it couldn't find; fix them in the catalog.
 2. `npm run brands` (or `-- --first 30`, `-- --category cars,airlines`,
-   `-- --logos-only`, `-- --dry-run`) draws each logo flat on white and takes
-   up to three product photos per brand from its Wikidata picture and Commons
-   category, keeping only freely licensed files whose name names the brand,
-   skipping logos, shops, adverts and buildings by name, and running the photo
-   and "no person as the subject" checks. Files go to `public/brands/` (not
-   committed), details to `src/features/brand/photos.json`.
+   `-- --dry-run`) draws each logo flat on white. Files go to `public/brands/`
+   (not committed), details to `src/features/brand/photos.json`. Then
+   `npm run logos:blank` erases each logo's lettering; only blank logos with a
+   design left play (product photos don't, cj December 2026: they show the name
+   or are too generic). `-- --products` still fetches product photos.
 3. `npm run faces:upload` copies them to R2 as well.
 
 ## Games

@@ -7,12 +7,11 @@ import {
 } from "@/features/guess/server";
 import type { GuessSlug } from "@/features/guess/setups";
 import type { Revealed } from "@/features/guess/logic";
-import { shiftLevel } from "@/lib/guess/levels";
 import {
   COUNTRY_KINDS,
-  DAILY_KIND_SHIFT,
   TOPICS,
   answerShape,
+  dailyFit,
   letterFeedback,
   pickDaily,
   plainName,
@@ -63,11 +62,8 @@ async function pickFor(day: number): Promise<Picked<DailyCandidate>[]> {
     pools[t.id] = found
       .flat()
       .filter((x) => !seen.has(x.id) && seen.add(x.id))
-      .map((x) =>
-        DAILY_KIND_SHIFT[x.kind]
-          ? { ...x, level: shiftLevel(x.level, DAILY_KIND_SHIFT[x.kind]) }
-          : x,
-      );
+      // Only pictures clear enough to stand alone, shown once and whole.
+      .filter((x) => dailyFit(t.id, x));
   }
   return pickDaily(
     pools,
