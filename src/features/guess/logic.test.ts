@@ -7,6 +7,7 @@ import type { Facets } from "../../lib/guess/filters.ts";
 import type { Category, Face, Region } from "../whos-that/logic.ts";
 import {
   EVERYONE,
+  easyFirst,
   MIN_POOL,
   challengeQuery,
   choiceQuery,
@@ -394,5 +395,16 @@ describe("themed picker", async () => {
     for (const p of SETUPS.faces.quickPicks!) {
       assert.ok(Object.keys(parseChoice(SETUPS.faces, new URLSearchParams(p.query)).facets).length > 0, p.label);
     }
+  });
+});
+
+describe("easyFirst", () => {
+  it("puts Easy first and Hard last, keeping the draw's order within a level", () => {
+    const at = (id: string, level?: string) => ({ id, answerId: id, rating: 0, facets: (level ? { level: [level] } : {}) as Facets });
+    const round = [at("a", "hard"), at("b", "easy"), at("c"), at("d", "medium"), at("e", "easy"), at("f", "hard")];
+    assert.deepEqual(
+      easyFirst(round).map((x) => x.id),
+      ["b", "e", "c", "d", "a", "f"],
+    );
   });
 });

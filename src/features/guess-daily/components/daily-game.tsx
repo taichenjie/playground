@@ -1,6 +1,7 @@
 "use client";
 
 import { motion } from "motion/react";
+import { usePlaying } from "@/lib/use-playing";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { GameHeader } from "@/components/games/game-header";
 import { useDailyPuzzle } from "@/lib/use-daily-puzzle";
@@ -42,6 +43,7 @@ function Game({ day }: { day: number }) {
   const today = store.days[day];
   const [phase, setPhase] = useState<Phase>(() => (today?.finished ? "done" : today ? "playing" : "intro"));
   const [error, setError] = useState<string | null>(null);
+  usePlaying(phase === "playing" || phase === "finishing");
   const [now, setNow] = useState(() => wallClock());
   const [confirmDone, setConfirmDone] = useState(false);
 
@@ -179,7 +181,7 @@ function Game({ day }: { day: number }) {
 function Intro({ day, streak, loading, error, onStart }: { day: number; streak: number; loading: boolean; error: string | null; onStart: () => void }) {
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 pt-6 pb-10 sm:px-6">
-      <GameHeader title="Pixiq Daily" backHref="/guess" backLabel="Guess" badge={`#${day}`} />
+      <GameHeader title="Pixiq Daily" backHref="/" backLabel="Home" badge={`#${day}`} />
       <section className="brut relative overflow-hidden rounded-[28px] bg-faces p-6 sm:p-8">
         <p className="font-mono text-xs font-bold">One Daily for everyone · new pictures at midnight</p>
         <h2 className="wide mt-2 text-3xl leading-none font-black uppercase sm:text-5xl">Six pictures. Two minutes.</h2>

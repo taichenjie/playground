@@ -202,7 +202,7 @@ export const SETUPS: Record<GuessSlug, GuessSetup> = {
     name: "Guess the Face",
     short: "Faces",
     blurb: "Athletes, celebrities and creators: footballers, NBA stars, singers, K-pop idols, actors, YouTubers and streamers. The photo sharpens as the clock runs down.",
-    bg: "bg-music",
+    bg: "bg-faces",
     library: "people",
     base: { category: WHO.map((r) => r.id) },
     facets: [
@@ -271,7 +271,7 @@ export const SETUPS: Record<GuessSlug, GuessSetup> = {
     name: "Guess the Country",
     short: "Country",
     blurb: "Four photos, hardest first: a street or view, a dish or festival, a landmark, then the flag or map. Name the country on the earliest photo you can.",
-    bg: "bg-daily",
+    bg: "bg-sports",
     library: "countries",
     base: {},
     facets: [{ id: "continent", label: "Continent", anyLabel: "Whole world", options: CONTINENTS }],
@@ -316,7 +316,7 @@ export const SETUPS: Record<GuessSlug, GuessSetup> = {
     name: "Guess the Object",
     short: "Object",
     blurb: "Each photo starts right up close on a detail and pulls back in four steps. Name the thing on the closest view you can.",
-    bg: "bg-faces",
+    bg: "bg-sky",
     library: "objects",
     base: {},
     facets: [{ id: "category", label: "Category", anyLabel: "Everything", options: [...CATEGORIES] }],
@@ -370,7 +370,7 @@ export const SETUPS: Record<GuessSlug, GuessSetup> = {
     name: "Guess the Animal",
     short: "Animal",
     blurb: "Mammals, birds, sea life, reptiles, bugs, pets and farm animals. Each photo starts on a close-up and zooms out: name it before you see the whole animal.",
-    bg: "bg-faces",
+    bg: "bg-daily",
     library: "animals",
     base: {},
     whileUnpicked: [
@@ -434,7 +434,7 @@ export const SETUPS: Record<GuessSlug, GuessSetup> = {
     name: "Guess the Food",
     short: "Food",
     blurb: "Dishes, snacks, sweets, drinks, fruit, spices and more, from everyday to rare. One clear photo: name it fast for more points.",
-    bg: "bg-casino",
+    bg: "bg-music",
     library: "foods",
     base: {},
     facets: [
@@ -493,7 +493,7 @@ export const SETUPS: Record<GuessSlug, GuessSetup> = {
     name: "Guess the Brand",
     short: "Brand",
     blurb: "Snacks, sneakers, cars, apps, airlines and sports teams. A product close-up zooms out, or a logo appears tile by tile: name the brand early for more points.",
-    bg: "bg-music",
+    bg: "bg-casino",
     library: "brands",
     base: {},
     facets: [

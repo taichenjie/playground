@@ -8,7 +8,7 @@ import { CountUp } from "@/components/motion/count-up";
 import { GameHeader } from "@/components/games/game-header";
 import { Toast, useToast } from "@/components/games/toast";
 import { advanceStreak } from "@/lib/daily";
-import { pointsFor, scoreOf, tierAt, tierAtStep, tierFor, tiersFor, type Answer } from "@/lib/guess/scoring";
+import { bonusFor, onCombo, pointsFor, scoreOf, tierAt, tierAtStep, tierFor, tiersFor, type Answer } from "@/lib/guess/scoring";
 import { browserTimeZone, withHome } from "@/lib/guess/levels";
 import { writeJSON } from "@/lib/storage";
 import { useDailyPuzzle } from "@/lib/use-daily-puzzle";
@@ -36,6 +36,9 @@ import { SETUPS, type GuessSetup, type GuessSlug } from "../setups";
 import { LiveTier, TierBadge } from "./badges";
 import { KIND_LABEL, LadderStrip } from "./ladder";
 import { Menu } from "./menu";
+import { usePlaying } from "@/lib/use-playing";
+import { feel, setSoundOn, soundOn } from "@/lib/feel";
+import { collect } from "../album";
 import { Results } from "./results";
 import { TileCover } from "./tile-cover";
 import { liveStreak, load, loadAnswerMode, loadPractice, saveAnswerMode, savePractice, storageKey, type Mode, type Result, type Saved } from "./saved";
@@ -66,7 +69,7 @@ const placeholder = ({ id, image }: Hidden): Revealed => ({ id, image, name: "�
 function Skeleton({ setup }: { setup: GuessSetup }) {
   return (
     <div className="mx-auto w-full max-w-5xl px-4 pt-6 sm:px-6">
-      <GameHeader title={setup.name} backHref="/guess" backLabel="Guess" />
+      <GameHeader title={setup.name} backHref="/guess" backLabel="Topics" />
       <div className="mt-6 h-[420px] animate-pulse rounded-[32px] bg-paper-deep" />
     </div>
   );
@@ -149,10 +152,12 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
   const [startedAt, setStartedAt] = useState(0);
   const [now, setNow] = useState(0);
   const [confirmExit, setConfirmExit] = useState(false);
+  const [sound, setSound] = useState(soundOn);
   const [result, setResult] = useState<Result | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   /** Bumped whenever a clue ends, so a slow answer check for an old clue is ignored. */
   const turn = useRef(0);
+  usePlaying(phase === "playing" || phase === "reveal");
 
   const clueApi = <T,>(body: ClueRequest, query = roundQuery) => post<T>("/api/guess/clue", { section: slug, query, ...(picking ? { pick: true } : {}), ...body });
 
@@ -217,6 +222,7 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
       ...(m !== "daily" && picking ? { answer: "pick" as const } : {}),
     };
     const score = scoreOf(ans);
+    collect(slug, ans.flatMap((a, i) => (a.correct && rev[i] ? [plain(rev[i].name)] : [])));
     const seen = (s: Saved) => [...s.seen, ...cs.map((c) => c.id)].slice(-150);
     if (m === "daily") {
       update((s) => ({ ...s, live: null, daily: { ...s.daily, [puzzle]: r }, streak: advanceStreak(s.streak, puzzle, true), seen: seen(s) }));
@@ -239,38 +245,6 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
     setRevealed([]);
     window.scrollTo({ top: 0 });
     beginClue(0, m);
-  };
-
-  const startDaily = async () => {
-    const live = savedRef.current.live;
-    if (live && live.day === puzzle) {
-      setMode("daily");
-      setAnswerMode("typed");
-      setRoundQuery("");
-      // Resume. A clue that was on screen when they left counts as missed.
-      let ans = live.answers;
-      if (live.started === ans.length && ans.length < live.clues.length) {
-        ans = [...ans, { correct: false, seconds: SECONDS, hint: false, guesses: 0 }];
-        update((s) => ({ ...s, live: { ...live, answers: ans } }));
-        fetchReveal(ans.length - 1, live.clues[ans.length - 1].id, "daily", "", { seconds: SECONDS, hint: false, step: live.clues[ans.length - 1].steps?.length });
-      }
-      setClues(live.clues);
-      setAnswers(ans);
-      setRevealed(live.revealed);
-      if (ans.length >= live.clues.length) return finish("daily", live.clues, ans, live.revealed, "");
-      window.scrollTo({ top: 0 });
-      return beginClue(ans.length, "daily");
-    }
-    setPhase("loading");
-    try {
-      const data = await post<{ clues: Hidden[] }>("/api/guess/round", { section: slug, mode: "daily", day: puzzle });
-      if (data.clues.length < 3) throw new Error("Not enough photos yet");
-      update((s) => ({ ...s, live: { day: puzzle, clues: data.clues, answers: [], revealed: [], started: -1 } }));
-      startRound("daily", data.clues, "");
-    } catch (e) {
-      show((e as Error).message, 2500);
-      setPhase("menu");
-    }
   };
 
   const startFree = async () => {
@@ -336,6 +310,8 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
   const finishClue = (correct: boolean, opts: { typed?: string; forgiven?: boolean; used?: number; clue?: Revealed } = {}) => {
     if (phase !== "playing" || !clue) return;
     turn.current++;
+    // Solo rounds: combos and the Final multiply points (the Daily Ten and live rooms don't).
+    const bonus = mode === "daily" ? 1 : bonusFor(answers, index, clues.length);
     const a: Answer = {
       correct,
       seconds: Math.min(SECONDS, elapsed),
@@ -345,7 +321,9 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
       forgiven: opts.forgiven,
       ...(picking ? { picked: true as const } : {}),
       ...(pace ? { step } : {}),
+      ...(bonus > 1 ? { bonus } : {}),
     };
+    feel(correct ? "right" : "wrong", bonus);
     const nextAnswers = [...answers, a];
     setAnswers(nextAnswers);
     if (opts.clue) setRevealed((prev) => Object.assign([...prev], { [index]: opts.clue }));
@@ -527,13 +505,6 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
         loading={phase === "loading"}
         challenge={challenge}
         onChallenge={startChallenge}
-        onDaily={() => {
-          const done = saved.daily[puzzle];
-          if (done) {
-            setResult(done);
-            setPhase("done");
-          } else startDaily();
-        }}
         onFree={startFree}
         freeLeft={freeLeft}
         onRoom={startRoom}
@@ -556,6 +527,10 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
   const score = scoreOf(answers);
   const { blur, zoom, visible } = reveal ? { blur: 0, zoom: 1, visible: true } : revealFrame(setup.clue.reveal, elapsed, SECONDS, setup.clue.zoom);
   const noun = setup.clue.noun;
+  // What this picture plays for: the Final and combos (solo rounds only).
+  const isFinal = mode !== "daily" && clues.length > 1 && index === clues.length - 1;
+  const combo = mode !== "daily" && onCombo(answers.slice(0, index));
+  const bonusLabel = isFinal && combo ? "Final + combo ×3" : isFinal ? "Final ×2" : combo ? "Combo ×2" : null;
   // A ladder shows one of its photos large: the newest, or one tapped in the strip below.
   const endedOn = Math.max(0, (lastAnswer?.step ?? 1) - 1);
   const viewIdx = !ladder ? 0 : viewing && viewing.at === (reveal ? -1 : step) ? viewing.i : reveal ? endedOn : step - 1;
@@ -569,10 +544,29 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
       : `${mode === "challenge" ? "Challenge" : "Free play"} · ${describe(setup, parseChoice(setup, new URLSearchParams(roundQuery)))}${picking ? " · pick from 4" : ""}`;
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 pt-4 pb-8 sm:px-6">
+    <div className="mx-auto flex w-full max-w-5xl flex-col gap-3 px-3 pt-3 pb-8 sm:gap-4 sm:px-6 sm:pt-4">
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="wide text-xl leading-none font-black uppercase sm:text-2xl">{setup.name}</h1>
-        <span className={`brut-sm rounded-full px-3 py-1 font-mono text-[11px] font-bold ${setup.bg}`}>{badge}</span>
+        <h1 className="wide text-xl leading-none font-black uppercase sm:text-2xl">
+          <span className="sm:hidden">{setup.short}</span>
+          <span className="hidden sm:inline">{setup.name}</span>
+        </h1>
+        <span className="font-mono text-xs font-bold sm:hidden">
+          {index + 1} / {clues.length}
+        </span>
+        <span className={`brut-sm hidden rounded-full px-3 py-1 font-mono text-[11px] font-bold sm:inline ${setup.bg}`}>{badge}</span>
+        <AnimatePresence>
+          {bonusLabel && (
+            <motion.span
+              key={bonusLabel}
+              initial={{ scale: 0.5, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.5, opacity: 0 }}
+              className="rounded-full border-2 border-ink bg-daily px-2.5 py-0.5 font-display text-xs"
+            >
+              {bonusLabel}
+            </motion.span>
+          )}
+        </AnimatePresence>
         <span className="relative ml-auto font-display text-xl">
           <CountUp value={score} duration={0.5} />
           <AnimatePresence>
@@ -591,6 +585,17 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
             )}
           </AnimatePresence>
         </span>
+        <button
+          type="button"
+          aria-pressed={sound}
+          onClick={() => {
+            setSound(!sound);
+            setSoundOn(!sound);
+          }}
+          className="brut-sm press rounded-full bg-paper px-3 py-1 text-xs font-extrabold"
+        >
+          {sound ? "Sound on" : "Sound off"}
+        </button>
         {confirmExit ? (
           <span className="flex flex-wrap items-center gap-2">
             <span className="font-mono text-[11px] font-bold">
@@ -626,12 +631,12 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
         })}
       </div>
 
-      <div className="grid items-start gap-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      <div className="grid items-start gap-3 sm:gap-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         {/* Photo */}
-        <div className="relative mx-auto w-full max-w-[min(100%,calc(100dvh-260px))]">
+        <div className="relative mx-auto w-full max-w-[min(100%,calc(100dvh-230px))]">
           <motion.div
             key={clue.id}
-            className="brut relative aspect-square overflow-hidden rounded-[28px] bg-ink"
+            className="brut relative aspect-square overflow-hidden rounded-[20px] bg-ink sm:rounded-[28px]"
             initial={{ rotateY: 80, opacity: 0 }}
             animate={{ rotateY: 0, opacity: 1, x: shake % 2 ? [0, -12, 10, -6, 0] : [0, 12, -10, 6, 0] }}
             transition={{ rotateY: { type: "spring", stiffness: 160, damping: 18 }, x: { duration: 0.35 } }}
@@ -727,12 +732,12 @@ function Game({ setup, puzzle, params }: { setup: GuessSetup; puzzle: number; pa
         {/* Answer panel */}
         <div className="relative flex flex-col gap-3">
           <Toast toast={toast} />
-          <p className="font-mono text-xs font-bold capitalize">
+          <p className="hidden font-mono text-xs font-bold capitalize md:block">
             {noun} {index + 1} of {clues.length}
           </p>
           {!reveal ? (
             <>
-              <h2 className="wide text-3xl leading-none font-black uppercase">{setup.clue.prompt}</h2>
+              <h2 className="wide hidden text-3xl leading-none font-black uppercase md:block">{setup.clue.prompt}</h2>
               <LiveTier tier={tier} tiers={tiersFor(!!pace, setup.clue.stepLabels)} hint={paidHint} />
               {picking && clue.options ? (
                 <PickButtons options={clue.options} picked={picked} disabled={checking} onPick={pick} />

@@ -13,7 +13,18 @@ export const ROUND_CHOICES = [5, 10, 20] as const;
  * typed: what the player entered for the guess that counted; forgiven: accepted despite a typo.
  * step: in a photo-ladder section (Guess the Country), the photo (1 to 4) on screen when they answered.
  */
-export type Answer = { correct: boolean; seconds: number; hint: boolean; guesses: number; typed?: string; forgiven?: boolean; step?: number; picked?: true };
+export type Answer = {
+  correct: boolean;
+  seconds: number;
+  hint: boolean;
+  guesses: number;
+  typed?: string;
+  forgiven?: boolean;
+  step?: number;
+  picked?: true;
+  /** Solo rounds: the points multiplier this answer played for (see bonusFor). */
+  bonus?: number;
+};
 
 export type TierId = "lightning" | "blazing" | "quick" | "steady" | "close" | "buzzer" | "photo1" | "photo2" | "photo3" | "photo4" | "missed";
 
@@ -81,11 +92,30 @@ export const tierFor = (a: Answer) => (!a.correct ? MISSED : a.step ? tierAtStep
 /** The tiers a section plays with: speed tiers, or photo tiers for a ladder. */
 export const tiersFor = (ladder: boolean, labels?: string[]) => (ladder ? withLabels(labels) : TIERS);
 
-/** The tier's points; a hint halves them, and so does picking from four names instead of typing. */
+/** The tier's points; a hint halves them, and so does picking from four names instead of typing. A bonus multiplies the result. */
 export function pointsFor(a: Answer) {
   if (!a.correct) return 0;
   const p = tierFor(a).points;
-  return a.hint || a.picked ? Math.round(p / 2) : p;
+  return (a.hint || a.picked ? Math.round(p / 2) : p) * (a.bonus ?? 1);
+}
+
+/** Right answers in a row that start a combo. */
+export const COMBO_AFTER = 3;
+
+/** Whether the answers so far end in a combo: COMBO_AFTER or more right in a row. */
+export function onCombo(before: Answer[]) {
+  let run = 0;
+  for (let i = before.length - 1; i >= 0 && before[i].correct; i--) run++;
+  return run >= COMBO_AFTER;
+}
+
+/**
+ * Solo rounds only (live rooms stay pure speed): the multiplier for the
+ * answer at `index` of `total`, given the answers before it. A combo adds 1,
+ * and the round's last picture, the Final, adds 1, so x1 to x3.
+ */
+export function bonusFor(before: Answer[], index: number, total: number) {
+  return 1 + (onCombo(before) ? 1 : 0) + (total > 1 && index === total - 1 ? 1 : 0);
 }
 
 export const MAX_SCORE = ROUND * TIERS[0].points;

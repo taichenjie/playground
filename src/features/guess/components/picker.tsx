@@ -5,7 +5,7 @@ import { useState } from "react";
 import { ROUND_CHOICES } from "@/lib/guess/scoring";
 import { describe, levelsFor, optionsFor, parseChoice, quickPicksFor, searchOptions, themeChips, type Choice } from "../logic";
 import { plural, type GuessSetup } from "../setups";
-import { Chip, FilterRow } from "./chips";
+import { Chip, FilterRow, Fold } from "./chips";
 
 type Counts = { pool: number; facets: Record<string, Record<string, number>> };
 
@@ -25,6 +25,8 @@ export function ThemedPicker({
   locked = false,
   set,
   play,
+  extra,
+  summary,
 }: {
   setup: GuessSetup;
   /** Today's puzzle number: the quick picks rotate with it. */
@@ -39,6 +41,10 @@ export function ThemedPicker({
   set: (next: Choice) => void;
   /** Starts a round; with a choice, that one (a quick pick) instead of the current. */
   play: (next?: Choice) => void;
+  /** Shown first inside "Make it yours" (the Typed / Pick from 4 switch). */
+  extra?: React.ReactNode;
+  /** What "Make it yours" says while folded. */
+  summary?: string;
 }) {
   const themes = setup.themes ?? [];
   const [open, setOpen] = useState<string | null>(null);
@@ -124,6 +130,8 @@ export function ThemedPicker({
         </div>
       )}
 
+      <Fold label="Make it yours" summary={summary}>
+      {extra}
       {/* Themes */}
       <p className="mt-5 font-display text-sm">
         Or build your own <span className="ml-2 font-mono text-[10px] font-bold text-ink-soft">pick a theme, then categories</span>
@@ -237,6 +245,7 @@ export function ThemedPicker({
           ))}
         </FilterRow>
       </div>
+      </Fold>
     </div>
   );
 }

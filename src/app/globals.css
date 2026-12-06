@@ -19,6 +19,7 @@
   --color-music: #ff7eb6;
   --color-sports: #3dd68c;
   --color-faces: #a78bfa;
+  --color-sky: #8ecbff;
   --color-casino: #ff5a3c;
   --color-gold: #e8b84a;
   --color-felt: #136b44;
@@ -124,4 +125,12 @@ body::after {
 
 @utility wobble {
   animation: wobble 2.4s ease-in-out infinite;
+}
+
+/* A round is on screen: the phone tab bar steps aside (src/lib/use-playing.ts). */
+body[data-playing] {
+  padding-bottom: 0;
+}
+body[data-playing] [data-tab-bar] {
+  display: none;
 }

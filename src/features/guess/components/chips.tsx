@@ -1,5 +1,7 @@
 "use client";
 
+import { useState } from "react";
+
 /* Filter rows and chips, shared by the menu and the themed picker. */
 
 export function FilterRow({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
@@ -28,5 +30,30 @@ export function Chip({ on, n, title, onClick, children }: { on: boolean; n?: num
       {children}
       {n !== undefined && <span className="ml-1.5 font-mono text-[10px] opacity-70">{n}</span>}
     </button>
+  );
+}
+
+/**
+ * "Make it yours": everything past the big Play button, folded away so a
+ * topic page never overwhelms. The summary says what's set while it's shut.
+ */
+export function Fold({ label, summary, children }: { label: string; summary?: string; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="mt-5 rounded-2xl border-2 border-ink bg-paper">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className="flex min-h-12 w-full items-center gap-3 px-4 py-2 text-left"
+      >
+        <span className="font-extrabold">{label}</span>
+        {summary && <span className="min-w-0 flex-1 truncate font-mono text-[11px] font-bold text-ink-soft">{summary}</span>}
+        <span aria-hidden className="ml-auto font-display text-lg">
+          {open ? "−" : "+"}
+        </span>
+      </button>
+      {open && <div className="border-t-2 border-ink px-4 pb-4">{children}</div>}
+    </div>
   );
 }

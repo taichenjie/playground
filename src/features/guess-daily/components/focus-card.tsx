@@ -61,7 +61,7 @@ export function FocusCard({
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 pt-6 pb-10 sm:px-6">
-      <GameHeader title="Pixiq Daily" backHref="/guess" backLabel="Guess" badge={`#${day}`} />
+      <GameHeader title="Pixiq Daily" backHref="/" backLabel="Home" badge={`#${day}`} />
 
       <section className="brut relative rounded-[28px] bg-ink p-5 text-paper sm:p-7">
         <Toast toast={toast} />

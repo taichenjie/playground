@@ -34,7 +34,7 @@ export function RoomGame({ code }: { code: string }) {
 function Shell({ title, children }: { title: string; children?: React.ReactNode }) {
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-4 pt-6 pb-10 sm:px-6">
-      <GameHeader title={title} backHref="/guess" backLabel="Guess" />
+      <GameHeader title={title} backHref="/" backLabel="Home" />
       {children ?? <div className="h-[360px] animate-pulse rounded-[32px] bg-paper-deep" />}
     </div>
   );
