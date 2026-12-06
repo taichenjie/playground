@@ -6,6 +6,7 @@ import { Cursor } from "@/components/motion/cursor";
 import { MotionProviders } from "@/components/motion/providers";
 import { ScrollProgress } from "@/components/motion/scroll-progress";
 import { SiteHeader } from "@/components/navigation/site-header";
+import { TabBar } from "@/components/navigation/tab-bar";
 import { siteConfig } from "@/config/site";
 import "./globals.css";
 
@@ -54,7 +55,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       lang="en"
       className={`${archivo.variable} ${bungee.variable} ${spaceMono.variable} h-full antialiased`}
     >
-      <body className="dots flex min-h-full flex-col overflow-x-clip font-sans">
+      <body className="dots flex min-h-full flex-col overflow-x-clip pb-[calc(3.75rem+env(safe-area-inset-bottom))] font-sans md:pb-0">
         <MotionProviders>
           <a
             href="#main"
@@ -68,6 +69,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             {children}
           </main>
           <SiteFooter />
+          <TabBar />
           <BurstLayer />
           <Cursor />
         </MotionProviders>

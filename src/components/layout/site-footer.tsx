@@ -11,7 +11,7 @@ const HOVER_COLOURS = [
 /** Minimal footer: the giant wordmark and a back-to-top button. */
 export function SiteFooter() {
   return (
-    <footer className="mt-28 border-t-[2.5px] border-ink bg-ink text-paper">
+    <footer className="mt-16 border-t-[2.5px] border-ink bg-ink text-paper">
       <div className="mx-auto flex max-w-6xl flex-col items-end gap-6 px-4 pt-10 sm:px-6">
         <BackToTop />
         {/* Each letter hops and recolours on hover. */}

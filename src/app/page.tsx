@@ -1,62 +1,35 @@
-import { Hero } from "@/components/home/hero";
-import { ResetCountdown } from "@/components/home/reset-countdown";
-import { TickerBands } from "@/components/home/ticker-bands";
-import { Reveal } from "@/components/motion/reveal";
-import { FeaturedGameCard } from "@/components/ui/featured-game-card";
-import { SectionCard } from "@/components/ui/section-card";
-import { featuredGames } from "@/features/featured";
-import { sections } from "@/features/sections";
+import Link from "next/link";
+import { DailyCard } from "@/components/home/daily-card";
+import { FreeRounds } from "@/components/home/free-rounds";
+import { TopicGrid } from "@/components/home/topic-grid";
 
+/** The hub: today's Daily, the six topics, then friends. Two taps to a picture. */
 export default function HomePage() {
   return (
-    <>
-      <Hero />
-      <TickerBands />
+    <div className="mx-auto flex max-w-3xl flex-col gap-9 px-4 pt-5 sm:px-6 sm:pt-10">
+      <DailyCard />
 
-      {/* Today */}
-      <section
-        id="today"
-        className="mx-auto max-w-6xl scroll-mt-24 px-4 pt-16 sm:px-6"
-        aria-labelledby="today-heading"
-      >
-        <Reveal className="flex flex-wrap items-end justify-between gap-5">
-          <div>
-            <p className="font-mono text-sm font-bold">— The line-up</p>
-            <h2 id="today-heading" className="wide mt-1 text-5xl font-black uppercase sm:text-6xl">
-              Today
-            </h2>
-          </div>
-          <ResetCountdown />
-        </Reveal>
-        <ul className="mt-9 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-          {featuredGames.map((game, i) => (
-            <li key={game.title}>
-              <Reveal delay={i * 0.08} className="h-full" rotate={i % 2 ? 6 : -6}>
-                <FeaturedGameCard game={game} index={i} />
-              </Reveal>
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      {/* Sections */}
-      <section className="mx-auto max-w-6xl px-4 pt-28 sm:px-6" aria-labelledby="sections-heading">
-        <Reveal>
-          <p className="font-mono text-sm font-bold">— Every topic, one place</p>
-          <h2 id="sections-heading" className="wide mt-1 text-5xl font-black uppercase sm:text-6xl">
-            Pick your game
+      <section aria-labelledby="topics-heading" className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+          <h2 id="topics-heading" className="font-display text-xl sm:text-2xl">
+            Pick a topic
           </h2>
-        </Reveal>
-        <ul className="mt-9 grid gap-8 md:grid-cols-2">
-          {sections.map((section, i) => (
-            <li key={section.slug}>
-              <Reveal delay={(i % 2) * 0.1} y={50}>
-                <SectionCard section={section} index={i} />
-              </Reveal>
-            </li>
-          ))}
-        </ul>
+          <FreeRounds />
+        </div>
+        <TopicGrid />
       </section>
-    </>
+
+      <section aria-labelledby="friends-heading" className="brut-sm flex flex-col gap-3 rounded-2xl bg-paper p-4 sm:p-5">
+        <h2 id="friends-heading" className="font-display text-xl">
+          Play with friends
+        </h2>
+        <p className="text-sm text-ink-soft">
+          Live rooms for up to 8. Same picture, same moment, fastest right answer scores. Start one from any topic, or join with a code.
+        </p>
+        <Link href="/guess/room" className="press w-fit rounded-full border-2 border-ink bg-paper px-5 py-2.5 font-extrabold">
+          Join with a code
+        </Link>
+      </section>
+    </div>
   );
 }
