@@ -16,6 +16,8 @@ const eslintConfig = defineConfig([
     "**/.wrangler/**",
     // The Cloudflare build (OpenNext).
     ".open-next/**",
+    // Local-only data and scratch files (git-ignored).
+    "data/**",
   ]),
 ]);
 
